@@ -216,8 +216,13 @@ const LEGIBLE: Record<EstadoComprobante, string> = {
 }
 export const estadoComprobanteLegible = (e: EstadoComprobante): string => LEGIBLE[e]
 
-/** Estados en los que el comprobante todavía vale y se puede pedir su anulación. */
-export const ESTADOS_ANULABLES: readonly EstadoComprobante[] = ['en_proceso', 'aceptado', 'aceptado_con_observaciones']
+/**
+ * Estados en los que se puede pedir la anulación. Mifact (respuesta del 2026-12-01): la boleta tiene que estar
+ * ACEPTADA para anularla; una «En proceso» todavía no se puede dar de baja.
+ */
+export const ESTADOS_ANULABLES: readonly EstadoComprobante[] = ['aceptado', 'aceptado_con_observaciones']
+/** Estados en los que el comprobante vale y se puede mandar por correo (a diferencia de anular, sirve también «En proceso»). */
+export const ESTADOS_ENVIABLES_POR_CORREO: readonly EstadoComprobante[] = ['en_proceso', 'aceptado', 'aceptado_con_observaciones']
 /** «Vigente» = el pedido ya tiene su comprobante: no se emite otro (debe coincidir con el índice único de la 0053). */
 export const ESTADOS_VIGENTES: readonly EstadoComprobante[] = ['pendiente_envio', 'en_proceso', 'aceptado', 'aceptado_con_observaciones']
 
@@ -233,8 +238,8 @@ export const pedidoEsFacturable = (estadoPedido: string): boolean => (ESTADOS_PE
 export function notaEstadoComprobante(c: { estado: EstadoComprobante; fechaEmision: string }, hoyLima: string): string | null {
   if (c.estado === 'en_proceso') {
     return c.fechaEmision < hoyLima
-      ? 'Sigue esperando la respuesta de SUNAT. Se actualiza sola; si pasan más de 2 días, avisa a Mifact.'
-      : 'Normal: SUNAT confirma las boletas en la madrugada (resumen diario). Se actualizará sola mañana.'
+      ? 'Sigue esperando la respuesta de SUNAT. Se actualiza sola; si pasan más de 2 días, avisa a Mifact. Solo se puede anular cuando esté aceptada.'
+      : 'Normal: SUNAT confirma las boletas en la madrugada (resumen diario). Se actualizará sola mañana. Solo se puede anular cuando esté aceptada.'
   }
   if (c.estado === 'anulacion_solicitada') return 'La baja ya se pidió. SUNAT la confirma al terminar el día y el estado se actualizará solo.'
   return null

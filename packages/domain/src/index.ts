@@ -284,6 +284,7 @@ export {
   estadoDeCodigoMifact,
   estadoComprobanteLegible,
   ESTADOS_ANULABLES,
+  ESTADOS_ENVIABLES_POR_CORREO,
   ESTADOS_VIGENTES,
   ESTADOS_PEDIDO_FACTURABLES,
   pedidoEsFacturable,

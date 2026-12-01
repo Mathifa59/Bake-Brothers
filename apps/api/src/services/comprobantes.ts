@@ -1,6 +1,7 @@
 import type pg from 'pg'
 import {
   ESTADOS_ANULABLES,
+  ESTADOS_ENVIABLES_POR_CORREO,
   NOMBRE_ENTIDAD_COBRO,
   esCorreoDeEjemploMifact,
   esDocumentoDeEjemploMifact,
@@ -579,7 +580,12 @@ export async function anularComprobante(
   if (motivo.length < 3 || motivo.length > 100) throw new ComprobanteError('MOTIVO_INVALIDO', 'El motivo de la anulación debe tener entre 3 y 100 caracteres')
   const { fila, cliente, documento } = await contextoDe(pool, tenantId, id)
   if (!(ESTADOS_ANULABLES as readonly string[]).includes(fila.estado))
-    throw new ComprobanteError('ESTADO_NO_PERMITE', `Un comprobante «${estadoComprobanteLegible(fila.estado)}» no se puede anular`)
+    throw new ComprobanteError(
+      'ESTADO_NO_PERMITE',
+      fila.estado === 'en_proceso'
+        ? 'Un comprobante «En proceso» todavía no se puede anular: hay que esperar a que SUNAT lo acepte (normalmente al día siguiente)'
+        : `Un comprobante «${estadoComprobanteLegible(fila.estado)}» no se puede anular`
+    )
   try {
     const r = await cliente.anular(documento, motivo, 'bakeos')
     const e = estadoDeCodigoMifact(r.estadoDocumento)
@@ -604,7 +610,7 @@ export async function enviarCorreoComprobante(pool: pg.Pool, tenantId: string, i
   const destino = correo.trim()
   if (!CORREO.test(destino) || destino.length > 100) throw new ComprobanteError('CORREO_INVALIDO', 'El correo no es válido')
   const { fila, cliente, documento } = await contextoDe(pool, tenantId, id)
-  if (!(ESTADOS_ANULABLES as readonly string[]).includes(fila.estado))
+  if (!(ESTADOS_ENVIABLES_POR_CORREO as readonly string[]).includes(fila.estado))
     throw new ComprobanteError('ESTADO_NO_PERMITE', `Un comprobante «${estadoComprobanteLegible(fila.estado)}» no se envía por correo`)
   try {
     await cliente.enviarCorreo(documento, destino)

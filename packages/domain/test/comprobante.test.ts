@@ -5,6 +5,7 @@ import {
   esDocumentoDeEjemploMifact,
   todosLosDatosDeEjemploMifact,
   ESTADOS_ANULABLES,
+  ESTADOS_ENVIABLES_POR_CORREO,
   ESTADOS_VIGENTES,
   desglosarLineas,
   estadoComprobanteLegible,
@@ -149,7 +150,9 @@ describe('estados de Mifact', () => {
   it('textos legibles, tipos de comprobante y reglas de qué se puede anular / facturar', () => {
     expect(estadoComprobanteLegible('aceptado')).toBe('Aceptado por SUNAT')
     expect(CODIGO_TIPO_CPE).toEqual({ boleta: '03', factura: '01' })
-    expect(ESTADOS_ANULABLES).toEqual(['en_proceso', 'aceptado', 'aceptado_con_observaciones'])
+    expect(ESTADOS_ANULABLES).toEqual(['aceptado', 'aceptado_con_observaciones'])
+    expect(ESTADOS_ANULABLES).not.toContain('en_proceso') // Mifact: la boleta tiene que estar aceptada para anularla
+    expect(ESTADOS_ENVIABLES_POR_CORREO).toEqual(['en_proceso', 'aceptado', 'aceptado_con_observaciones'])
     expect(ESTADOS_VIGENTES).toContain('pendiente_envio')
     expect(ESTADOS_VIGENTES).not.toContain('anulacion_solicitada')
     for (const ok of ['confirmed', 'paid', 'in_production', 'out_for_delivery', 'delivered']) expect(pedidoEsFacturable(ok)).toBe(true)

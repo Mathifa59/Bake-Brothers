@@ -519,6 +519,27 @@ describe.skipIf(!hayBaseDeDatosReal)('comprobantes electrónicos desde un pedido
       expect(falso.llamadasA('LowInvoice')).toHaveLength(0)
     })
 
+    it('una boleta «En proceso» NO se anula (Mifact exige que esté aceptada): no se llama a Mifact y, al aceptarse, ya se puede', async () => {
+      falso.estadoAlRegistrar = '101'
+      const c = await emitirComprobante(pool, tenantId, { pedido: (await pedido()).numero, tipo: 'boleta' })
+      expect(c.estado).toBe('en_proceso')
+      const e = await error(anularComprobante(pool, tenantId, c.id, { motivo: 'ANULACION POR ERROR' }))
+      expect(e?.codigo).toBe('ESTADO_NO_PERMITE')
+      expect(e?.message).toMatch(/En proceso.*acepte/)
+      expect(falso.llamadasA('LowInvoice')).toHaveLength(0)
+      expect((await obtenerComprobante(pool, tenantId, c.id)).estado).toBe('en_proceso')
+      // Al día siguiente SUNAT la acepta y entonces sí se puede.
+      falso.documentos.get('03|BT01|1')!.estado = '102'
+      await consultarEstado(pool, tenantId, c.id)
+      expect((await anularComprobante(pool, tenantId, c.id, { motivo: 'ANULACION POR ERROR' })).estado).toBe('anulacion_solicitada')
+    })
+
+    it('una boleta «En proceso» sí se puede mandar por correo (el correo no exige que esté aceptada)', async () => {
+      falso.estadoAlRegistrar = '101'
+      const c = await emitirComprobante(pool, tenantId, { pedido: (await pedido()).numero, tipo: 'boleta' })
+      expect((await enviarCorreoComprobante(pool, tenantId, c.id, 'cliente@ejemplo.pe')).correoEnviadoA).toBe('cliente@ejemplo.pe')
+    })
+
     it('si Mifact no responde la baja, el estado NO cambia (se puede volver a pedir)', async () => {
       const c = await emitirComprobante(pool, tenantId, { pedido: (await pedido()).numero, tipo: 'boleta' })
       falso.fallar('LowInvoice', { tipo: 'timeout' })
@@ -692,7 +713,7 @@ describe.skipIf(!hayBaseDeDatosReal)('comprobantes electrónicos desde un pedido
     })
 
     it('una baja solicitada de un día anterior pasa sola a «Anulado»', async () => {
-      const c = await enProceso()
+      const c = await emitirComprobante(pool, tenantId, { pedido: (await pedido()).numero, tipo: 'boleta' }) // aceptada (102): solo así se puede anular
       await anularComprobante(pool, tenantId, c.id, { motivo: 'Error en el pedido' })
       await pool.query(`update comprobantes set anulacion_solicitada_en = now() - interval '2 days', consultado_en = null where id = $1`, [c.id])
       falso.documentos.get(clave(c))!.estado = '105'
