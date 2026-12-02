@@ -126,6 +126,39 @@ Tabla de lo que va en la app de la API (nombres exactos; los valores NUNCA en el
 - [ ] **Respaldo de los chats del celular** (WhatsApp Business → Ajustes → Chats → Copia de seguridad). La API de WhatsApp **no trae** el historial anterior.
 - **Comprobación:** sabes si hay PIN, lo tienes (o está recuperado), y el respaldo está hecho.
 
+### Paso 12 — La cuenta de WhatsApp REAL (WABA) no es la de prueba: crearla y dejarla equivalente
+Meta separa la **cuenta de mensajes de prueba** («Test Messaging Account», con su número de prueba) de la cuenta real. Lo que se haya ensayado con la de prueba **no se traslada**: la noche de la migración se crea (o se
+usa, si ya existe) una **WABA real** del portafolio y se repite en ella lo siguiente. Hazlo **antes** de la noche, salvo el agregado del número (paso 4.3).
+
+- [ ] **Crear la WABA real**: WhatsApp Manager (o la app → WhatsApp → Configuración de la API → «Agregar número / cuenta») → una cuenta de WhatsApp Business **nueva**, dentro del portafolio verificado, con el nombre «Bake Brothers». Anota su **WABA ID**.
+- [ ] **Asignar `bake-os-api` a esa WABA**: Configuración del negocio → Usuarios → Usuarios del sistema → `bake-os-api` → **Asignar activos** → Cuentas de WhatsApp → la WABA nueva → **Control total**. Sin esto el token no la ve y el alta falla con un error de permisos (código 100/200).
+  **El token ya generado sirve** (los tokens no van atados a una WABA concreta, sino a lo que el usuario del sistema tenga asignado); si Meta no lo deja usar en la WABA nueva, genera uno nuevo con los mismos permisos y reemplázalo en el gestor.
+- [ ] **Zona horaria: `(GMT-05:00) América/Lima`** en la configuración de la WABA (WhatsApp Manager → Configuración de la cuenta). Afecta a las analíticas y a las plantillas con fecha; no se puede dejar la de por defecto.
+- [ ] **Divisa: PEN (sol peruano)** — la moneda con la que Meta cobra las conversaciones. **Se fija al agregar el método de pago por primera vez y luego no se puede cambiar** (hay que crear otra WABA), así que elígela antes de guardar la tarjeta.
+- [ ] **Método de pago en esa WABA** (paso 6, pero **en la WABA real**: el de la de prueba no cuenta).
+- [ ] **Crear las plantillas en la WABA real** (paso 10, **de nuevo**): las que se hayan creado en la WABA de prueba **no se trasladan** ni se pueden copiar; se vuelven a crear desde `docs/plantillas-whatsapp.json`. Las que quedaron aprobadas en la de prueba solo sirven para el ensayo.
+- [ ] Anotar el **WABA ID real** y, tras el paso 4.3, el **Phone number ID real**: son los que van en el alta (paso 4.4). **No reutilices** los de la cuenta de prueba (`1156863177107385` y `1453511447853416`).
+- **Comprobación:** en WhatsApp Manager la WABA real muestra zona horaria América/Lima, método de pago activo, `bake-os-api` con control total y las plantillas en revisión o aprobadas.
+
+### Ensayo previo con el número de PRUEBA de Meta (se hace antes de la noche)
+Sirve para comprobar de punta a punta, sin tocar el número real: webhook verificado y firmado → mensaje entra a Conversaciones → se responde desde el panel. Datos del ensayo (identificadores, no secretos): app «Bake OS»
+`1826576565287208` · número de prueba `+1 555 641 9674` · Phone number ID `1453511447853416` · WABA de prueba `1156863177107385` · usuario del sistema `bake-os-api`.
+
+1. **Variables en Coolify** (paso 8): `META_APP_SECRET` (ya cargada) y `META_VERIFY_TOKEN` (nuevo) → **Redeploy** → `https://api.bake-brothers.com/health` con el commit esperado.
+   Opcional recomendado: `META_GRAPH_VERSION=v27.0` (la versión de la app; el valor por defecto del código es `v21.0`).
+2. **Webhook en Meta** (paso 9): app → WhatsApp → Configuración → Webhook → URL `https://api.bake-brothers.com/webhook`, token = `META_VERIFY_TOKEN`, **Verificar y guardar**, y suscribir el campo **`messages`**.
+3. **Alta del número de prueba en Bake OS** (desde `apps/api`, con `DATABASE_URL` y `WHATSAPP_TOKEN_ENCRYPTION_KEY` **reales** en el entorno de tu terminal; el token se escribe cuando lo pide, sin verse). El número de prueba ya viene registrado y no tiene PIN, por eso `--sin-registro`:
+
+   ```bash
+   pnpm whatsapp:alta -- --bot --waba 1156863177107385 --phone 1453511447853416 --sin-registro
+   ```
+
+   (Alternativa solo-registro, sin llamar a Meta: `WHATSAPP_TOKEN_A_REGISTRAR=<token> pnpm whatsapp:registrar -- --bot --waba 1156863177107385 --phone 1453511447853416 --tipo sistema`.)
+4. **Prueba:** desde tu celular (agregado como destinatario de prueba) **escribe primero** al número de prueba (la API solo deja responder dentro de las 24 h desde tu último mensaje). Con el bot apagado el mensaje aparece en
+   Conversaciones como «Esperando persona» y llega el aviso; toma la conversación y responde desde el panel; la respuesta debe llegar a tu WhatsApp.
+5. **Al terminar el ensayo, antes de la noche:** desactivar la conexión de prueba para que no quede activa junto a la real:
+   `update whatsapp_conexiones set estado = 'desconectada' where phone_number_id = '1453511447853416';` (se registra en la base real con OK; no se borra nada).
+
 ### ⚠️ Antes de la noche: ¿el número estuvo en el portafolio hackeado?
 Un número no puede estar a la vez en la app del celular, en otra WABA y en la nueva. Si el número **estuvo agregado a una WABA del portafolio hackeado** y esa WABA sigue existiendo, el paso 4.3 falla («ya registrado») y,
 peor, quien controle esa WABA podría reclamar el número cuando lo liberes del celular. **Hay que averiguarlo ANTES de la noche** (Meta puede tardar días en resolver un caso).
@@ -221,6 +254,7 @@ pnpm whatsapp:alta -- --bot --waba <WABA_ID> --phone <PHONE_NUMBER_ID> --simular
 - [ ] Anotar el **Phone number ID** y el **WABA ID** que muestra Meta (estos dos sí me los puedes pasar).
 
 ### 4.4 Alta del número en la API y en Bake OS (5 min)
+Usa el **WABA ID y el Phone number ID de la cuenta REAL** (paso 12), no los de la cuenta de prueba, y confirma que `bake-os-api` tiene control total sobre esa WABA.
 Desde `apps/api`. El token y el PIN **se escriben en la terminal y no se ven**; no los pongas en comandos ni archivos:
 
 ```bash

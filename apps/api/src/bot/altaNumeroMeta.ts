@@ -18,8 +18,13 @@ export interface PeticionAltaNumero {
   wabaId: string
   /** Token del usuario del sistema (no vence). */
   token: string
-  /** PIN de 6 dígitos de la verificación en dos pasos. */
-  pin: string
+  /** PIN de 6 dígitos de la verificación en dos pasos. Solo hace falta si `registrar` no es false. */
+  pin?: string
+  /**
+   * false = saltar el paso de registro en la Cloud API (y no pedir PIN). Es el caso del NÚMERO DE PRUEBA de Meta
+   * (viene registrado de fábrica y no tiene PIN propio). Por omisión se registra, como en un número real.
+   */
+  registrar?: boolean
 }
 
 export interface PasoAlta {
@@ -42,7 +47,7 @@ const SOLO_DIGITOS = /^\d+$/
 export function validarPeticionAlta(p: PeticionAltaNumero): string | null {
   if (!SOLO_DIGITOS.test(p.phoneNumberId)) return 'El phone_number_id debe ser numérico.'
   if (!SOLO_DIGITOS.test(p.wabaId)) return 'El WABA ID debe ser numérico.'
-  if (!/^\d{6}$/.test(p.pin)) return 'El PIN debe tener exactamente 6 dígitos.'
+  if (p.registrar !== false && !/^\d{6}$/.test(p.pin ?? '')) return 'El PIN debe tener exactamente 6 dígitos.'
   if (p.token.trim().length < 20) return 'El token parece incompleto.'
   return null
 }
@@ -96,13 +101,17 @@ export async function altaNumeroMeta(p: PeticionAltaNumero, f: Fetch = fetch): P
   }
   pasos.push({ paso: 'verificar_numero', ok: true, detalle: `${numero.visible ?? p.phoneNumberId} · ${numero.nombreVerificado ?? 'sin nombre verificado'}` })
 
-  // 2. Registro en la Cloud API.
-  const registro = await llamar(f, `${base}/${p.phoneNumberId}/register`, p.token, 'POST', {
-    messaging_product: 'whatsapp',
-    pin: p.pin,
-  })
-  if (!registro.ok || registro.json.success === false) return falla('registrar_numero', mensajeDeMeta(registro.json, registro.estado))
-  pasos.push({ paso: 'registrar_numero', ok: true, detalle: 'Número registrado en la Cloud API.' })
+  // 2. Registro en la Cloud API (se salta con el número de prueba de Meta: ya viene registrado y no tiene PIN).
+  if (p.registrar === false) {
+    pasos.push({ paso: 'registrar_numero', ok: true, detalle: 'Omitido a pedido (--sin-registro): número de prueba, ya viene registrado.' })
+  } else {
+    const registro = await llamar(f, `${base}/${p.phoneNumberId}/register`, p.token, 'POST', {
+      messaging_product: 'whatsapp',
+      pin: p.pin,
+    })
+    if (!registro.ok || registro.json.success === false) return falla('registrar_numero', mensajeDeMeta(registro.json, registro.estado))
+    pasos.push({ paso: 'registrar_numero', ok: true, detalle: 'Número registrado en la Cloud API.' })
+  }
 
   // 3. Suscripción de la app a la cuenta de WhatsApp (para que lleguen los mensajes al webhook).
   const suscripcion = await llamar(f, `${base}/${p.wabaId}/subscribed_apps`, p.token, 'POST', {})

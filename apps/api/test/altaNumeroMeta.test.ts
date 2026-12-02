@@ -84,6 +84,18 @@ describe('altaNumeroMeta', () => {
     expect(informe.pasos.at(-1)).toMatchObject({ paso: 'verificar_suscripcion', ok: false })
   })
 
+  it('con registrar:false (número de prueba) salta el /register y no pide PIN', async () => {
+    const f = fetchFeliz()
+    const { pin: _pin, ...sinPin } = peticion
+    const informe = await altaNumeroMeta({ ...sinPin, registrar: false }, f as unknown as typeof fetch)
+    expect(informe.ok).toBe(true)
+    expect(informe.pasos.map((p) => p.paso)).toEqual(['verificar_numero', 'registrar_numero', 'suscribir_app', 'verificar_suscripcion'])
+    expect(informe.pasos[1].detalle).toMatch(/Omitido/)
+    expect(f.mock.calls.some(([url]) => String(url).includes('/register'))).toBe(false)
+    expect(validarPeticionAlta({ ...sinPin, registrar: false })).toBeNull()
+    expect(validarPeticionAlta(sinPin)).toMatch(/PIN/)
+  })
+
   it('con datos inválidos no llama a Meta', async () => {
     const f = vi.fn()
     const informe = await altaNumeroMeta({ ...peticion, pin: 'abc' }, f as unknown as typeof fetch)

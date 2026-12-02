@@ -12,7 +12,8 @@
  *   pnpm whatsapp:alta -- --bot --waba <waba_id> --phone <phone_number_id>
  *   pnpm whatsapp:alta -- --sede Cedros --waba <waba_id> --phone <phone_number_id>
  *
- * Opciones: --solo-meta (no toca la base de Bake OS), --simular (muestra qué haría y no llama a nadie).
+ * Opciones: --solo-meta (no toca la base de Bake OS), --simular (muestra qué haría y no llama a nadie),
+ * --sin-registro (salta el registro y no pide PIN: para el número de PRUEBA de Meta, que ya viene registrado).
  * Para el número único de los dos locales usa --bot (no pertenece a ninguna sede).
  */
 import { parseArgs } from 'node:util'
@@ -27,6 +28,7 @@ const { values } = parseArgs({
     waba: { type: 'string' },
     phone: { type: 'string' },
     'solo-meta': { type: 'boolean', default: false },
+    'sin-registro': { type: 'boolean', default: false },
     simular: { type: 'boolean', default: false },
   },
 })
@@ -57,10 +59,11 @@ function pedirOculto(pregunta: string): Promise<string> {
 }
 
 const token = process.env.WHATSAPP_TOKEN_A_REGISTRAR?.trim() || (await pedirOculto('Token del usuario del sistema: '))
-const pin = process.env.WHATSAPP_PIN?.trim() || (await pedirOculto('PIN de 6 dígitos de la verificación en dos pasos: '))
+const registrar = !values['sin-registro']
+const pin = registrar ? process.env.WHATSAPP_PIN?.trim() || (await pedirOculto('PIN de 6 dígitos de la verificación en dos pasos: ')) : undefined
 
 const { env } = await import('../src/env.js')
-const peticion = { graphVersion: env.META_GRAPH_VERSION, phoneNumberId: values.phone, wabaId: values.waba, token, pin }
+const peticion = { graphVersion: env.META_GRAPH_VERSION, phoneNumberId: values.phone, wabaId: values.waba, token, pin, registrar }
 
 const problema = validarPeticionAlta(peticion)
 if (problema) {
@@ -72,7 +75,11 @@ if (values.simular) {
   const base = `https://graph.facebook.com/${peticion.graphVersion}`
   console.log('Simulación — no se llama a nadie. Se haría, en orden:')
   console.log(`  1. GET  ${base}/${peticion.phoneNumberId}`)
-  console.log(`  2. POST ${base}/${peticion.phoneNumberId}/register   (messaging_product=whatsapp, pin=******)`)
+  console.log(
+    registrar
+      ? `  2. POST ${base}/${peticion.phoneNumberId}/register   (messaging_product=whatsapp, pin=******)`
+      : '  2. (omitido: --sin-registro, número de prueba)'
+  )
   console.log(`  3. POST ${base}/${peticion.wabaId}/subscribed_apps`)
   console.log(`  4. GET  ${base}/${peticion.wabaId}/subscribed_apps`)
   console.log(values['solo-meta'] ? '  (sin registrar en Bake OS)' : `  5. Registrar en Bake OS como ${values.bot ? 'NÚMERO DEL BOT (sin sede)' : `número de la sede "${values.sede}"`}`)
@@ -115,8 +122,7 @@ try {
     phoneNumberId: values.phone,
     businessId: null,
     tokenCifrado: cifrarTokenWhatsApp(token),
-    tipoToken: 'sistema',
-    origen: 'manual',
+    tipoToken: 'sistema',    origen: 'manual',
   })
   await client.query('commit')
   console.log(`\n✔ Registrado en Bake OS: conexión ${conexion.id} (${values.bot ? 'número del bot, sin sede' : `sede ${values.sede}`}), estado ${conexion.estado}.`)
