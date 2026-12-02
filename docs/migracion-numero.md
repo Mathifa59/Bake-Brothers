@@ -4,7 +4,10 @@
 **solo desde Bake OS**. El bot contesta (cuando esté encendido), pregunta en qué local recoge el cliente, y el equipo toma las
 conversaciones desde el panel.
 
-**Razón social del portafolio: BAKER BROTHERS E.I.R.L. · nombre visible del número: «Bake Brothers».**
+**Razón social del portafolio: CORPORACION HERMANOS LOARTE S.A.C. (RUC `20605451005`) · nombre visible del número: «Bake Brothers».**
+
+> **Cambio del 2026-12-02:** el portafolio se verifica a nombre de **CORPORACION HERMANOS LOARTE S.A.C.** (la empresa de Cedros), **no** de BAKER BROTHERS E.I.R.L. como decía la versión anterior de este documento. Todo lo que pide
+> «el nombre legal» (portafolio, verificación del negocio, documentos, caso con soporte) es ahora el de Hermanos Loarte. **No cambia** el resto del sistema: Santa Marina y todo delivery siguen cobrando y facturando con BAKER BROTHERS E.I.R.L. (`DATOS_PAGO`, emisor de Mifact).
 
 **Qué cambió en esta versión (2026-11-26):** el portafolio comercial anterior fue **hackeado**, así que no se reutiliza nada de él
 (ni app, ni usuario del sistema, ni token, ni WABA). Todo se crea de cero en un portafolio nuevo, con la seguridad armada **antes**
@@ -43,11 +46,11 @@ Un portafolio nuevo hereda la seguridad de quien lo crea: si esa cuenta sigue co
 ### Paso 2 — Crear el portafolio comercial nuevo
 - [ ] business.facebook.com → **Crear un portafolio comercial** *(verificar en pantalla)*. Nombre: «Bake Brothers».
 - [ ] Usar un **correo de empresa del dominio** (`…@bakebrothers.pe`, el de Zoho), no un Gmail personal.
-- [ ] **Razón social del portafolio: BAKER BROTHERS E.I.R.L.** (RUC `20612010880`; decidido, pendiente de que Javier lo confirme). Escríbela **exactamente** como
+- [ ] **Razón social del portafolio: CORPORACION HERMANOS LOARTE S.A.C.** (RUC `20605451005`; decidido el 2026-12-02). Escríbela **exactamente** como
       figura en SUNAT: Meta compara el nombre legal, el RUC y la dirección con los documentos. El **nombre visible** del número será **«Bake Brothers»**
-      (ver el paso 11: el nombre legal lleva una «r» más —«Baker»— que la marca, y eso hay que tenerlo previsto).
-- [ ] Esto no cambia quién cobra cada venta ni la facturación: son temas distintos (el cobro y las boletas siguen como están, Cedros con Corporación Hermanos Loarte
-      S.A.C.). El portafolio solo identifica a quién pertenece la cuenta de WhatsApp.
+      (ver el paso 11: el nombre legal no contiene la marca, y eso hay que tenerlo previsto).
+- [ ] Esto no cambia quién cobra cada venta ni la facturación: son temas distintos (el cobro y las boletas siguen como están: Cedros con Corporación Hermanos Loarte
+      S.A.C.; Santa Marina y todo delivery con BAKER BROTHERS E.I.R.L.). El portafolio solo identifica a quién pertenece la cuenta de WhatsApp.
 - **Comprobación:** el portafolio aparece en Configuración del negocio con tu cuenta como administradora.
 
 ### Paso 3 — Blindar el portafolio
@@ -59,15 +62,15 @@ Un portafolio nuevo hereda la seguridad de quien lo crea: si esa cuenta sigue co
 ### Paso 4 — Verificar el dominio y empezar la verificación del negocio
 La verificación del negocio puede tardar varios días: **empieza ya**, corre en paralelo con lo demás.
 - [ ] Configuración del negocio → Seguridad de marca → **Dominios** → agregar `bakebrothers.pe` y verificarlo con el registro **TXT** en el DNS (lo haces tú, que tienes el DNS).
-- [ ] Centro de seguridad → **Iniciar verificación del negocio**: nombre legal **BAKER BROTHERS E.I.R.L.**, RUC, dirección, teléfono y sitio web `https://www.bakebrothers.pe`.
+- [ ] Centro de seguridad → **Iniciar verificación del negocio**: nombre legal **CORPORACION HERMANOS LOARTE S.A.C.**, RUC `20605451005`, dirección, teléfono y sitio web `https://www.bakebrothers.pe`.
 - [ ] **Documentos que suele pedir Meta** *(la lista exacta para Perú la ves en pantalla; prepáralos antes)*:
       1. **Un documento que pruebe el nombre legal y el registro de la empresa:** la **ficha RUC / consulta RUC de SUNAT** (razón social, RUC, estado «activo» y «habido», domicilio fiscal) y,
          si lo piden, la **constancia o vigencia de la empresa** (partida registral).
       2. **Un documento que pruebe la dirección y el teléfono de la empresa** a su nombre: un recibo reciente de luz, agua o teléfono/internet, o un estado de cuenta bancario de la empresa.
       3. Solo en algunos casos: el DNI y el poder del titular gerente.
 - [ ] **Que todo coincida letra por letra:** el nombre legal, el RUC y la dirección que escribes en Meta deben ser **idénticos** a los de los documentos, y el **sitio web** debe mostrar el nombre legal y
-      un contacto. Hoy la política de privacidad (`/privacidad`) ya nombra a BAKER BROTHERS E.I.R.L. Según la consulta pública de SUNAT que hicimos, su domicilio fiscal figura en la
-      misma dirección que Cedros (Alameda Los Horizontes, Los Cedros de Villa, Chorrillos); **confírmalo contra la ficha RUC actual** antes de escribirlo en Meta, porque si la dirección que declaras no es la
+      un contacto. Hoy el pie de la web y la política de privacidad (`/privacidad`) dicen «Bake Brothers es una marca de CORPORACION HERMANOS LOARTE S.A.C.» (publicado el 2026-12-02), que es lo que Meta puede contrastar. Según la consulta pública de SUNAT que hicimos, el domicilio fiscal de
+      Hermanos Loarte es «Alm. Los Horizontes N.° 820, Urb. Los Cedros de Villa, Chorrillos, Lima» (el mismo local de Cedros); **confírmalo contra la ficha RUC actual** antes de escribirlo en Meta, porque si la dirección que declaras no es la
       de los documentos, la verificación se rechaza.
 - [ ] **Teléfono y correo de contacto de la verificación:** usa un correo `@bakebrothers.pe` (Zoho) y un teléfono de la empresa que contesten (Meta puede verificar por llamada, SMS o correo).
 - **Comprobación:** el dominio figura como verificado y la verificación del negocio como «en revisión» (o «verificada»).
@@ -115,10 +118,10 @@ Tabla de lo que va en la app de la API (nombres exactos; los valores NUNCA en el
 - **Comprobación:** las plantillas figuran «Aprobadas». El panel las lee solas desde Meta (Conversaciones → «Elegir una plantilla»).
 
 ### Paso 11 — Nombre visible del número y preparación de la SIM
-- [ ] **Nombre visible: «Bake Brothers»** (la marca). Se envía a aprobación al agregar el número. **Riesgo a prever:** el nombre legal verificado es «BAKER BROTHERS E.I.R.L.» (con «r») y el nombre visible
-      es «Bake Brothers» (sin ella). Meta exige que el nombre visible corresponda al negocio y lo contrasta con el sitio web y la verificación. Para que no lo rechace: que el **sitio web** y las
-      **redes** (Instagram/Facebook `@bakebrothers.pe`) muestren claramente «Bake Brothers», y que el sitio diga que es una **marca de BAKER BROTHERS E.I.R.L.** (propuesta: una línea en el pie de la web y en la
-      política de privacidad; es un cambio de la landing y lo puedo hacer yo, directo a `main`, cuando lo apruebes). Si Meta rechaza el nombre, se vuelve a enviar con esa evidencia o se pide revisión.
+- [ ] **Nombre visible: «Bake Brothers»** (la marca). Se envía a aprobación al agregar el número. **Riesgo a prever:** el nombre legal verificado es «CORPORACION HERMANOS LOARTE S.A.C.» y el nombre visible
+      es «Bake Brothers», que no aparece en él. Meta exige que el nombre visible corresponda al negocio y lo contrasta con el sitio web y la verificación. Para que no lo rechace: que el **sitio web** y las
+      **redes** (Instagram/Facebook `@bakebrothers.pe`) muestren claramente «Bake Brothers», y que el sitio diga que es una **marca de CORPORACION HERMANOS LOARTE S.A.C.** (**ya publicado el 2026-12-02**: una línea en el pie de la web y otra en
+      «Quiénes somos» de la política de privacidad). Falta que las **biografías de Instagram y Facebook** digan lo mismo (lo haces tú). Si Meta rechaza el nombre, se vuelve a enviar con esa evidencia o se pide revisión.
 - [ ] Ten a mano el **celular con la SIM del número** (recibe el SMS/llamada de verificación) y averigua **si el número tiene PIN de verificación en dos pasos**: si lo tiene y no lo recuerdan, Meta pide esperar 7 días. Averígualo **antes** de la noche.
 - [ ] **Respaldo de los chats del celular** (WhatsApp Business → Ajustes → Chats → Copia de seguridad). La API de WhatsApp **no trae** el historial anterior.
 - **Comprobación:** sabes si hay PIN, lo tienes (o está recuperado), y el respaldo está hecho.
@@ -144,7 +147,7 @@ peor, quien controle esa WABA podría reclamar el número cuando lo liberes del 
   1. **No elimines la cuenta de WhatsApp del celular** hasta que Meta confirme la liberación (mientras el número siga en la app, lo controlas tú).
   2. Business Support Home (business.facebook.com/business-support-home) → **Obtener ayuda** y abrir un caso de **cuenta hackeada / número de WhatsApp bloqueado en una cuenta que no controlo** *(verificar en pantalla el nombre exacto del formulario)*;
      también el flujo de **recuperación de cuenta hackeada** del portafolio y de la cuenta personal. Si el soporte te lo deriva a chat o correo, quédate con el número de caso.
-  3. Datos que conviene tener listos: el **número** y prueba de que es tuyo (la SIM, factura de la línea a nombre de la empresa), el **WABA ID** anterior (si lo anotaste), el **portafolio nuevo ya verificado a nombre de BAKER BROTHERS E.I.R.L.** (o en revisión) y los documentos
+  3. Datos que conviene tener listos: el **número** y prueba de que es tuyo (la SIM, factura de la línea a nombre de la empresa), el **WABA ID** anterior (si lo anotaste), el **portafolio nuevo ya verificado a nombre de CORPORACION HERMANOS LOARTE S.A.C.** (o en revisión) y los documentos
      de la empresa. La verificación del negocio nueva es lo que más ayuda a que acepten liberarlo.
   4. **Plazo:** puede tardar días. Mientras tanto la atención sigue por la app del celular como hoy; **no se migra** hasta que el caso se cierre.
   5. **Plan B si no se resuelve a tiempo:** salir con un **número nuevo solo para el bot** (como estaba planeado originalmente), dejando los números de los locales como están; es un chip y una WABA nuevos, y se hace con el mismo proceso. El número histórico se migra cuando Meta lo libere.

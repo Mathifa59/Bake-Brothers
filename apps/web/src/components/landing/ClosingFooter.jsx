@@ -151,7 +151,8 @@ export default function ClosingFooter({ onVisibilidadCambia }) {
         {/* Pie de ancho completo, centrado bajo las dos columnas — separado
             a propósito del contacto (que sigue alineado a la izquierda en
             desktop), pedido explícito del cliente. */}
-        <p className="mt-10 text-center text-xs text-white/35">
+        <p className="mt-10 text-center text-xs text-white/45">Bake Brothers es una marca de CORPORACION HERMANOS LOARTE S.A.C.</p>
+        <p className="mt-2 text-center text-xs text-white/35">
           <Link to="/privacidad" className="font-semibold text-white/50 transition-colors hover:text-white/80">
             Política de privacidad
           </Link>

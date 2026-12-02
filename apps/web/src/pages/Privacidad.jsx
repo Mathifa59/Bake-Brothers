@@ -1,6 +1,6 @@
 import { whatsappNumeroFormateado, whatsappUrl } from '../utils/whatsapp'
 
-const ACTUALIZADO = '25 de noviembre de 2026'
+const ACTUALIZADO = '2 de diciembre de 2026'
 
 function Seccion({ titulo, children }) {
   return (
@@ -26,9 +26,9 @@ export default function Privacidad() {
 
       <Seccion titulo="Quiénes somos">
         <p>
-          Bake Brothers es una pastelería con locales en Chorrillos, Lima. Las ventas se hacen a través de dos razones sociales según el
-          local: Corporación Hermanos Loarte S.A.C. (Cedros) y BAKER BROTHERS E.I.R.L. (Santa Marina). Ambas son responsables del tratamiento
-          de tus datos, conforme a la Ley N.° 29733, Ley de Protección de Datos Personales del Perú.
+          Bake Brothers es una marca de CORPORACION HERMANOS LOARTE S.A.C. y es una pastelería con locales en Chorrillos, Lima. Las ventas se
+          hacen a través de dos razones sociales según el local: Corporación Hermanos Loarte S.A.C. (Cedros) y BAKER BROTHERS E.I.R.L. (Santa
+          Marina). Ambas son responsables del tratamiento de tus datos, conforme a la Ley N.° 29733, Ley de Protección de Datos Personales del Perú.
         </p>
       </Seccion>
 

@@ -1,5 +1,7 @@
 # Bake Brothers — contexto completo y lista de pendientes (26 de noviembre de 2026)
 
+> **Corrección vigente (2026-12-02):** el portafolio de Meta se verifica a nombre de **CORPORACION HERMANOS LOARTE S.A.C. (RUC 20605451005)**, NO de BAKER BROTHERS E.I.R.L. Donde este documento diga «razón social del portafolio» o «marca de BAKER BROTHERS E.I.R.L.», léase Hermanos Loarte. La línea «Bake Brothers es una marca de CORPORACION HERMANOS LOARTE S.A.C.» ya está publicada en el pie de la web y en la política de privacidad. Lo de Baker Brothers E.I.R.L. (cobros, Mifact, Santa Marina) no cambia.
+
 **Para qué sirve este archivo:** que una sesión nueva de Claude (otro chat, otro equipo) tenga TODO el contexto de lo trabajado y sepa exactamente qué falta, sin depender de la conversación anterior. Se lee en este orden:
 
 1. Este archivo (visión completa y pendientes).
@@ -105,7 +107,7 @@ Mientras tanto: **no se toca nada del webhook ni de la conexión con Meta.**
 5. **Archivo de productos de Baker Brothers (Santa Marina):** no lo manda Mifact: se descarga desde la **tabla de productos del portal de Mifact** (cuenta de Baker Brothers). Con él se resuelve la migración 0060 (códigos por empresa) y se comparan precios de Santa Marina contra Cedros.
 
 **Corrección de la anulación (rama `fix/anular-solo-aceptada`, 2026-12-01):** `ESTADOS_ANULABLES` ya no incluye `en_proceso` (solo `aceptado` y `aceptado_con_observaciones`), así que el botón «Anular…» no aparece en una boleta en proceso y la API responde `ESTADO_NO_PERMITE` («todavía no se puede anular: hay que esperar a que SUNAT lo acepte») sin llamar a Mifact; la nota del panel de una boleta en proceso ahora lo dice. El envío por **correo** sigue permitido «En proceso» (constante nueva `ESTADOS_ENVIABLES_POR_CORREO`). Antes ambas cosas compartían la misma lista. **Consecuencia práctica:** una boleta emitida por error no se puede anular el mismo día; hay que esperar a que SUNAT la acepte (normalmente la madrugada siguiente). Necesita Redeploy de la API y deploy del panel.
-**Javier:** razón social del portafolio; precios de mayoristas; corrección de los precios de Mifact de Santa Marina (valen los de Cedros); si Santa Marina tiene precios distintos en realidad.
+**Javier:** ~~razón social del portafolio~~ (resuelto el 2-dic: **CORPORACION HERMANOS LOARTE S.A.C.**); precios de mayoristas; corrección de los precios de Mifact de Santa Marina (valen los de Cedros); si Santa Marina tiene precios distintos en realidad.
 **Cliente / dueño:**
 - Revisar el **texto de cookies** de la política de privacidad (es borrador legal).
 - Configurar en **GTM** el activador «Evento personalizado = `whatsapp_click`» y la etiqueta de evento GA4 con el parámetro `producto`, marcarlo evento clave en GA4 y comprobar Tiempo real; activar en el flujo de GA4 «Cambios de página según el historial del navegador» (la web es SPA).
