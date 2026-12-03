@@ -1,4 +1,4 @@
-# Bake Brothers — contexto completo y lista de pendientes (26 de noviembre de 2026)
+# Bake Brothers — contexto completo y lista de pendientes (actualizado al 2 de diciembre de 2026)
 
 > **Corrección vigente (2026-12-02):** el portafolio de Meta se verifica a nombre de **CORPORACION HERMANOS LOARTE S.A.C. (RUC 20605451005)**, NO de BAKER BROTHERS E.I.R.L. Donde este documento diga «razón social del portafolio» o «marca de BAKER BROTHERS E.I.R.L.», léase Hermanos Loarte. La línea «Bake Brothers es una marca de CORPORACION HERMANOS LOARTE S.A.C.» ya está publicada en el pie de la web y en la política de privacidad. Lo de Baker Brothers E.I.R.L. (cobros, Mifact, Santa Marina) no cambia.
 
@@ -31,14 +31,15 @@ Tres piezas, un monorepo:
 
 **Dominios vigentes:** landing `www.bakebrothers.pe` (y `bakebrothers.pe`, `bake-brothers.com`, `www.bake-brothers.com` redirigen ahí con 308); panel `dashboard.bakebrothers.pe` (`dashboard.bake-brothers.com` y `bake-brothers-admin.vercel.app` redirigen con 307); API `api.bake-brothers.com`.
 
-## 2. Estado de producción hoy
+## 2. Estado de producción hoy (2 de diciembre de 2026)
 
-- `main` = `a11ca3c` más commits solo de documentación (el código corriendo en la API sigue siendo `a11ca3c`); `GET https://api.bake-brothers.com/health` responde el commit que corre (`a11ca3c` verificado tras el último Redeploy). **No hay nada sin mergear ni sin desplegar.** Ramas viejas mergeadas se pueden ignorar. Excepción: la rama `feature/respuestas-automaticas-instagram` (tiene la migración 0052) **sigue sin mergear** a propósito.
-- Supabase real: migraciones **0001→0051 y 0053→0059** aplicadas (0052 es de la rama de Instagram; **0060 está en espera**).
-- **El bot arranca APAGADO** (`configuracion_bot.bot_activo = false`): hoy cada mensaje de WhatsApp lo responde una persona desde el panel (Conversaciones). El número de WhatsApp todavía **no** está migrado a la API de Meta; el webhook de producción responde 503 sin firma (no hay nada apuntando).
-- Mifact **en producción** (no demo): se emitieron 2 boletas reales el 26-nov, ambas `B002-00000001`. **BB-2500** (Santa Marina, BAKER BROTHERS E.I.R.L.): **aceptada por SUNAT (102) el 27-nov**. **BB-2501** (Cedros, Corporación Hermanos Loarte S.A.C., S/ 9.00, receptor sin documento, emitida el 26-nov a las 11:28 a. m. Lima): **sigue «En proceso» (101) al 30-nov**, sin código ni descripción de SUNAT, con un solo intento de envío y sin errores; la actualización automática la consulta cada 30 min sin cambio. En el portal de Mifact de Hermanos Loarte (captura de Sara, 30-nov) figuran **62 comprobantes en proceso en noviembre, 1,551 aceptados, 22 anulados y 0 rechazados** (de 1,664 emitidos): puede ser un retraso general del resumen diario de esa empresa. **El 30-nov el dueño envió un mensaje a Mifact** con esta duda y otras cuatro (ver 5.4); se espera respuesta. Mientras tanto no se reenvía ni se anula nada.
-- Primer pedido real fue BB-2500 (el contador se dejó en 2499 al limpiar los datos `[PRUEBA]`).
-- Pruebas al cierre: dominio 478; API 864 pasan / 84 saltadas (las saltadas necesitan Claude real o JWT reales).
+- `main` = `f0cad4a`. La API corre **`65f8485`** (`GET https://api.bake-brothers.com/health`); el último commit solo toca un script y documentación, así que no hace falta Redeploy. **No hay nada sin mergear ni sin desplegar.** Excepción a propósito: la rama `feature/respuestas-automaticas-instagram` (migración 0052) sigue sin mergear.
+- Supabase real: migraciones **0001→0051 y 0053→0059** aplicadas (0052 es de la rama de Instagram; **0060 en espera**).
+- **El bot está APAGADO** (`configuracion_bot.bot_activo = false`): cada mensaje entra a Conversaciones como «Esperando persona» y lo responde el equipo desde el panel.
+- **Meta / WhatsApp:** portafolio nuevo «BakeBrothers» a nombre de **CORPORACION HERMANOS LOARTE S.A.C.** (RUC 20605451005), dominio `bakebrothers.pe` verificado, app «Bake OS» (ID `1826576565287208`, API v27.0) y usuario del sistema `bake-os-api` con token permanente (en el gestor de Mathias). Webhook de la app nueva activo: `POST /webhook` sin firma responde **401** (`META_APP_SECRET` cargado) y una verificación con token falso **403** (`META_VERIFY_TOKEN` nuevo) — verificado el 2-dic. **Ensayo de punta a punta hecho con el número de prueba de Meta** (+1 555 641 9674, Phone number ID `1453511447853416`, WABA de prueba `1156863177107385`): mensaje entrante → Conversaciones → respuesta desde el panel llegó al WhatsApp. **La conexión activa en la base es la del número de prueba (uso bot, sin sede). El número real de Bake Brothers todavía NO está migrado.**
+- Mifact **en producción**: **BB-2500** (Santa Marina, BAKER BROTHERS E.I.R.L.) aceptada por SUNAT (102) el 27-nov. **BB-2501** (Cedros, Hermanos Loarte, S/ 9.00) sigue «En proceso» (101); Mifact la pasó a su segundo nivel de soporte (1-dic). No se reenvía ni se anula. El código ya no permite pedir la baja de una boleta «En proceso».
+- Primer pedido real: BB-2500.
+- **`apps/api/.env.alta`** (contraseña de la base, clave de cifrado y token permanente) **nunca entró a git** (revisado en todas las ramas el 2-dic) y lo cubre el `.gitignore` (`.env.*`); vive solo en la otra PC de Mathias y **hay que borrarlo allá**.
 
 ## 3. Historia del proyecto en una página
 
@@ -74,69 +75,83 @@ Tres piezas, un monorepo:
 - Tras un Redeploy de la API, verificar con `GET /health` (muestra el commit corriendo).
 - Medir desbordes y consola NO basta: mirar capturas reales a 375, 1280 y 1440 px.
 
-## 5. PENDIENTES — todo lo que falta
+## 5. PENDIENTES — lista definitiva (acordada con Mathias el 2 de diciembre de 2026)
 
-### 5.1 En stand by (decisión del dueño; no hacer hasta que lo diga)
-1. **Línea «Bake Brothers es una marca de BAKER BROTHERS E.I.R.L. · RUC 20612010880»** en el pie de la landing (`apps/web/src/components/landing/ClosingFooter.jsx`, cerca del crédito de DevHorses) y al inicio de la política de privacidad (`apps/web/src/pages/Privacidad.jsx`, que hoy ya nombra a la E.I.R.L. como responsable de Santa Marina). Sirve para que Meta acepte el nombre visible «Bake Brothers» (el nombre legal lleva «Baker», con «r»). Depende de: (a) que Javier confirme que la razón social del portafolio es BAKER BROTHERS E.I.R.L.; (b) si el RUC va en el pie o solo en la política. Es un cambio de landing: va directo a `main` cuando lo apruebe, verificando en el sitio publicado.
-2. **Migración 0060 (códigos de Mifact por empresa):** columna `emisor` obligatoria (`baker_brothers` / `hermanos_loarte`); las 80 filas actuales de `mifact_codigos` pasan a `hermanos_loarte`; índices únicos nuevos por emisor+código, emisor+producto+almacén y emisor+tamaño+almacén y **recién después** quitar los tres viejos; el servicio filtra por emisor; el importador pregunta «¿De qué empresa es este Excel?». Orden: migración → Redeploy de la API → encender `VITE_MIFACT_IMPORTADOR`. Necesita OK explícito antes de tocar la base real. Hasta que se use el importador no hace falta.
-3. **Pruebas con Claude real** (32 conversaciones de `apps/api/test/fixtures/conversaciones/`, `cerebro.test.ts`, `cerebroTamano`, `capturaPagoReal`, `cerebroAgotadoLocal`) y **evaluar Haiku** (`docs/cambio-a-haiku.md`; variables `BOT_MODELO` y `BOT_MODELO_CAPTURAS`): esperan **saldo de Anthropic** (clave nueva, revocar la anterior). El comportamiento del prompt (regla 10, 11, 13 etc.) no se ha probado con el modelo real tras los últimos cambios; lo que hace cumplir el servidor sí está probado.
+**Para salir solo hacen falta A.1 → A.2 → A.3 (la migración del número, con las plantillas) y A.4 (las cuentas del equipo).** Todo lo demás va en paralelo o después. Lo que esté hecho se marca `[x]` aquí mismo.
 
-### 5.2 PRIORIDAD SIGUIENTE — migración del número de WhatsApp a la API de Meta
-Plan completo en `docs/migracion-numero.md` (parte 1: qué crea el dueño en Meta, 11 pasos; parte 2: qué hace Claude; checklist de la noche; cómo volver atrás). **Portafolio comercial NUEVO** (el anterior fue hackeado). Decidido: razón social **BAKER BROTHERS E.I.R.L.**, nombre visible **«Bake Brothers»**; un solo número para los dos locales; el bot arranca **apagado**.
-Bloqueos, en orden:
-1. **El dueño averigua si el número estuvo en el portafolio hackeado** y avisa. Con eso se elige: noche normal / liberarlo uno mismo / caso con soporte de Meta (sin borrar la cuenta del celular) / **plan B: número nuevo solo para el bot**. El documento trae 6 formas de detectarlo y una prueba en seco en la WABA nueva.
-2. **Javier confirma** que el portafolio va a nombre de la E.I.R.L.
-3. El dueño crea el portafolio, verifica el negocio (documentos: ficha RUC/SUNAT, comprobante de dirección), la app, el método de pago y el **usuario del sistema con token que no vence** (el token nunca se pega en el chat: va por terminal/gestor).
-4. Variables en Coolify: `META_APP_SECRET` (de la app NUEVA), `META_VERIFY_TOKEN` (**cambiarlo**), `WHATSAPP_TOKEN_ENCRYPTION_KEY` (ya cargada), `DATOS_PAGO` (ya cargada); Redeploy; apuntar el webhook de la app a `https://api.bake-brothers.com/webhook`.
-5. Registrar el número: `pnpm whatsapp:alta -- --bot --waba <id> --phone <id>` (register + subscribed_apps + registro en Bake OS; token y PIN por terminal; `--simular` y `--solo-meta` para ensayar).
-6. **Crear en Meta las plantillas** (`docs/plantillas-whatsapp.json` es la fuente; `.md` generado): 9 esenciales (`pedido_confirmado`, `pago_confirmado`, `pago_pendiente`, `envio_cotizado`, `pedido_listo_para_recoger`, `pedido_en_camino`, `recordatorio_entrega`, `seguimiento_consulta`, `pedido_entregado`) y 3 opcionales. Hoy se envían **a mano** desde Conversaciones («Elegir una plantilla»); las lee de Meta, no están escritas en el panel.
-7. Primer envío real de plantilla y primera respuesta desde el panel se prueban esa noche (nunca se han probado contra Meta real).
-Mientras tanto: **no se toca nada del webhook ni de la conexión con Meta.**
+### 0. Urgente
+- [ ] Borrar `apps/api/.env.alta` en la otra PC (nunca entró a git; ver sección 2).
 
-### 5.3 Verificaciones que me tocan cuando el dueño avise
-- **BB-2501** (la única que falta; BB-2500 ya está aceptada; Mifact la escaló a segundo nivel el 1-dic): cuando el dueño avise que Mifact resolvió, comprobar **en la base, solo lectura** (`select c.emisor, c.serie, c.correlativo, c.estado, c.estado_codigo, o.numero, c.consultado_en from comprobantes c join orders o on o.id = c.order_id`; **no usar `select *`**: trae el PDF y revienta el resultado) que `estado = 'aceptado'` y `estado_codigo = 102`, y revisar `sunat_*`. Si salen 103 (observaciones) o 104 (rechazado), diagnosticar con la descripción de SUNAT. **No anular ni reenviar** hasta que Mifact explique cómo se anula una boleta bajo el resumen diario y qué pasó con esta. SUNAT da pocos días (se cree que hasta 7; no verificado: confirmarlo con Mifact o el contador) para informar las boletas por resumen diario: el 30-nov era el día 4. En el panel debería aparecer ya la alerta «lleva N días sin respuesta de SUNAT» en el Resumen (más de 2 días); no se ha verificado a ojo.
-- Dónde mirar en el portal de Mifact (por la captura, sin haberlo explorado): pestaña «Estado de Documentos» y botón «Consulta de Ventas» (filtrar por 26/11/2026, serie B002, número 1).
-- En el panel real (necesita sesión del dueño): que la alerta de boletas sin respuesta no aparezca hoy (solo tienen un día), que el login a `dashboard.bakebrothers.pe` siga funcionando y que «Nuevo pedido» muestre Efectivo al marcar «Pagado».
+### A. Bloquea la salida
 
-### 5.4 Esperando a terceros
-**Mifact — respondió el 1-dic a las 5 consultas del 30-nov (ninguna bloquea el lanzamiento):**
-1. **BB-2501 (y los demás «en proceso»):** lo escalaron a su **segundo nivel** y avisarán por el mismo medio. Hasta que respondan: no anular ni reenviar. WhatsApp de soporte de Mifact: **905 535 050**.
-2. **Anexo de Santa Marina:** dicen que **no depende de Mifact**: el código y la dirección salen de lo registrado en el portal **SOL de SUNAT** de BAKER BROTHERS E.I.R.L. (el dueño/Javier deben mirarlo ahí; si Santa Marina no figura como establecimiento anexo, hay que registrarlo antes de facturar desde ese local). Cuando se tenga el código: variable `MIFACT_BAKER_BROTHERS_CODIGO_ANEXO_SANTA_MARINA` (ya soportada en código), con OK del dueño. Los domicilios fiscales de ambos emisores siguen según la consulta pública de SUNAT.
-3. **Plantilla de PDF:** ya la cambiaron: **ambas empresas usan el diseño de Hermanos Loarte** («IMPORTE (Inc. IGV)», más clara que el «VALOR UNIT.» de Baker Brothers). Falta **verificarlo con el primer PDF real de Baker Brothers**.
-4. **Anulación de boletas:** la boleta **tiene que estar ACEPTADA** para poder anularse (una «En proceso» no). Ya aplicado en código en la rama `fix/anular-solo-aceptada` (ver abajo).
-5. **Archivo de productos de Baker Brothers (Santa Marina):** no lo manda Mifact: se descarga desde la **tabla de productos del portal de Mifact** (cuenta de Baker Brothers). Con él se resuelve la migración 0060 (códigos por empresa) y se comparan precios de Santa Marina contra Cedros.
+**A.1 Antes de la noche de la migración** (paso a paso en `docs/migracion-numero.md`, Paso 12 y sección 4)
+- [ ] **Confirmar si el número real estuvo en el portafolio hackeado.** Es lo que más puede trabar la noche: si sigue atado allá, Meta no lo deja agregar (si estuvo y no se libera: caso con soporte de Meta o plan B con número nuevo solo para el bot).
+- [ ] **WABA real**:
+  - [ ] Zona horaria **América/Lima**.
+  - [ ] Divisa **PEN**, elegida *antes* de guardar la tarjeta (después no se cambia).
+  - [ ] **Método de pago**.
+  - [ ] Usuario del sistema `bake-os-api` con **control total**.
+- [ ] **App en modo Live**, con la URL de privacidad `https://www.bakebrothers.pe/privacidad`.
+- [ ] **Javier activa la verificación en dos pasos** de su Facebook.
+- [ ] **Verificación del negocio**, si Meta la pide: ficha RUC de Hermanos Loarte y un correo `@bakebrothers.pe` (confirmar el domicilio fiscal contra la ficha RUC antes de escribirlo).
+- [ ] **Desactivar la conexión del número de prueba** en la base (`update whatsapp_conexiones set estado = 'desconectada' where phone_number_id = '1453511447853416';` — no borra nada; lo aplica Claude con OK).
+- [ ] **Elegir la fecha** y quién tiene el celular del número esa noche.
 
-**Corrección de la anulación (rama `fix/anular-solo-aceptada`, 2026-12-01):** `ESTADOS_ANULABLES` ya no incluye `en_proceso` (solo `aceptado` y `aceptado_con_observaciones`), así que el botón «Anular…» no aparece en una boleta en proceso y la API responde `ESTADO_NO_PERMITE` («todavía no se puede anular: hay que esperar a que SUNAT lo acepte») sin llamar a Mifact; la nota del panel de una boleta en proceso ahora lo dice. El envío por **correo** sigue permitido «En proceso» (constante nueva `ESTADOS_ENVIABLES_POR_CORREO`). Antes ambas cosas compartían la misma lista. **Consecuencia práctica:** una boleta emitida por error no se puede anular el mismo día; hay que esperar a que SUNAT la acepte (normalmente la madrugada siguiente). Necesita Redeploy de la API y deploy del panel.
-**Javier:** ~~razón social del portafolio~~ (resuelto el 2-dic: **CORPORACION HERMANOS LOARTE S.A.C.**); precios de mayoristas; corrección de los precios de Mifact de Santa Marina (valen los de Cedros); si Santa Marina tiene precios distintos en realidad.
-**Cliente / dueño:**
-- Revisar el **texto de cookies** de la política de privacidad (es borrador legal).
-- Configurar en **GTM** el activador «Evento personalizado = `whatsapp_click`» y la etiqueta de evento GA4 con el parámetro `producto`, marcarlo evento clave en GA4 y comprobar Tiempo real; activar en el flujo de GA4 «Cambios de página según el historial del navegador» (la web es SPA).
-- **Mayoristas con teléfono:** 74 sin teléfono (las dos «TIENDA CEDROS / S. MARINA» son internas y no lo necesitan). Se cargan sin pisar nada.
-- Marcar **«Encargado»** a `caja.cedros` y `caja.santamarina` cuando existan (permite porcionar): interruptor al crearlas en Equipo, o `update usuarios_dashboard set es_encargado = true where usuario in (...)`.
-- **Precios internos de Unidades** (lista vacía; se sabe empanada S/ 3 y alfajor S/ 8 para Calle, sin cargar; se cargan en Unidades → Precios).
-- **Excel del catálogo** (`Catalogo_Bake_Brothers_para_revision.xlsx`): qué se vende hoy y precios actuales; de ahí salen los **17 productos** que no existen en el catálogo, las **16 diferencias**, los **11** que no están en su Excel de operaciones y la decisión de crear la familia **Helados** (hoy en «Bebidas»).
-- **Fotos:** unos 24 productos sin foto; Milhojas con crema pastelera (no tiene producto); la **foto oficial del Cuchareable de alfajor** ya está lista en `BakeBrothers-datos-privados\fotos-para-subir\` y la **sube el dueño** desde Catálogo → Cuchareable → hacerla principal.
-- **Search Console:** enviar el sitemap `https://www.bakebrothers.pe/sitemap.xml` en la propiedad nueva, usar «Cambio de dirección» desde `bake-brothers.com`, y pasar ejemplos de las 179 URL «bloqueadas por robots.txt», 144 con redirección y 4 con 404 (el Excel de cobertura solo trae conteos).
-- **Equipo:** confirmar que ya se crearon las cuentas reales desde la pantalla Equipo (Sara con `sara.leon@bakebrothers.pe`, administración; Caja Santa Marina con `cajasantamarina@gmail.com`; las demás son usuario + contraseña creados por nosotros y no necesitan correo) y, hecho eso, **borrar la cuenta de prueba «Prueba Cedros»** (SQL de borrado en `CLAUDE.md`, sección «Cuenta de empleado de PRUEBA») y pasar `adminalameda` y `adminsantamaria` fuera de `empleado_temporal`.
-- Plan de **Supabase**: el gratuito se pausa por inactividad y no tiene copias automáticas; decidir plan.
+**A.2 La noche de la migración**
+- [ ] **Eliminar la cuenta de WhatsApp del celular.** Último paso previo, sin vuelta fácil.
+- [ ] **Agregar el número real** en la WABA real, con nombre visible **«Bake Brothers»**, y confirmarlo con el código por SMS o llamada.
+- [ ] **Alta en Bake OS** con los IDs **reales** (no los de prueba), esta vez **sin** `--sin-registro`: el número real sí se registra con PIN (`pnpm whatsapp:alta -- --bot --waba <id real> --phone <id real>`).
+- [ ] **Prueba desde otro celular:** el mensaje entra a Conversaciones y la respuesta enviada desde el panel llega.
+- [ ] **Avisar al equipo** que desde ese momento se responde **solo desde el panel**.
 
-### 5.5 Trabajo técnico por hacer (orden aproximado)
-1. **Plantillas de WhatsApp automáticas por disparadores** (confirmación, pago, listo, en camino, entregado, recordatorio, reseña): hoy solo manual.
-2. **ManyChat / Instagram y Facebook** y links de campaña con atribución (los eventos crudos de Messenger/Instagram ya se guardan en `eventos_meta_sin_procesar`; falta el parser real; la rama `feature/respuestas-automaticas-instagram` con la 0052 está sin mergear).
-3. **Emisión automática de comprobantes** al confirmar el pago (hoy es manual) y, si el contador lo pide, política para reutilizar números rechazados por validación.
-4. **Alertas y avisos extra opcionales:** más avisos push (hoy: mensajes, pedidos nuevos, órdenes, pagos reportados).
-5. **Limpieza y deuda:**
-   - Cambiar el login real `adminbake@bake-brothers.com` por un correo del dominio nuevo (es un usuario de Supabase Auth: cambiarlo con cuidado y OK).
-   - Quitar `http://localhost:5174/**` de Redirect URLs de Supabase Auth y probar «Define tu contraseña» con un enlace real a `dashboard.bakebrothers.pe`; configurar SMTP propio (Resend) en Supabase antes de invitar a más gente.
-   - El catálogo público `GET /api/products` aún muestra `products.disponible` sin mirar el stock por sede.
-   - `apps/web/src/components/DatePicker.jsx` y `pages/Catering.jsx` (tienda vieja, no enrutados) usan el huso del dispositivo: si algún día se reactivan, pasarlos a `zonaLima`.
-   - La columna de texto `sedes.horario` está en desuso (nada la lee): se puede borrar en una migración posterior.
-   - La pantalla Stock muestra y levanta la fila de «producto entero» agotada (hecho), pero no la crea.
-   - Quitar el registro huérfano `.git/worktrees/bb-main-check` (falta permiso).
-   - El repo es **público** hasta después del lanzamiento: luego pasa a privado (comprobar que Coolify y Vercel conservan acceso; Coolify pasa a GitHub App).
-   - Dos vulnerabilidades moderadas conocidas sin arreglar a propósito (`react-router` open redirect/SSR no usado; `vitest` path traversal solo dev): requieren majors.
-6. **Etapa 5 de Órdenes:** ya integrada; ajustes finos según el uso real del equipo (hoja única del día en PDF, mayoristas, Rappi).
-7. **Mejora futura:** formulario de contacto con Resend (decidido NO construirlo por ahora).
+**A.3 Plantillas** — crearlas **apenas exista la WABA real** (incluso esa misma noche): Meta tarda en aprobarlas, y sin plantillas no se le puede escribir a un cliente que lleva más de 24 horas sin escribir. Las de la WABA de prueba no se trasladan.
+- [ ] Crear las **9 esenciales** de `docs/plantillas-whatsapp.md` (`pedido_confirmado`, `pago_confirmado`, `pago_pendiente`, `envio_cotizado`, `pedido_listo_para_recoger`, `pedido_en_camino`, `recordatorio_entrega`, `seguimiento_consulta`, `pedido_entregado`). Las 3 opcionales pueden ir después.
+
+**A.4 Cuentas del equipo**
+- [ ] **Crear las 6 cuentas desde Equipo:** Sara (Administración, `sara.leon@bakebrothers.pe`, confirma pagos); `caja.santamarina`, `caja.cedros`, `venta.digital`, `empaque.cedros` y `pasteleria.cedros` (usuario y contraseña, sin correo).
+- [ ] Marcar **Encargado** a las dos cajas.
+- [ ] **Borrar «Prueba Cedros»** (SQL en `CLAUDE.md`, «Cuenta de empleado de PRUEBA») y sacar a `adminalameda` y `adminsantamaria` de `empleado_temporal`.
+- [ ] Que **cada persona entre desde su celular, instale el panel y active los avisos.**
+- [ ] Quitar `http://localhost:5174/**` de las Redirect URLs de Supabase Auth, si sigue ahí.
+
+### B. Bot — no bloquea: se sale con el bot apagado y el equipo responde
+Paso a paso en `docs/encendido-bot.md`.
+- [ ] **Cargar saldo en Anthropic** (se empieza con poco) y **crear una clave nueva** (revocar la anterior). Poner un **límite de gasto mensual** en la consola de Anthropic.
+- [ ] **Cargar la clave en Coolify** (`ANTHROPIC_API_KEY`) y Redeploy.
+- [ ] **Correr las 32 conversaciones de prueba con Claude real** antes de encender (`apps/api/test/fixtures/conversaciones/`, `cerebro.test.ts`, `cerebroTamano`, `capturaPagoReal`, `cerebroAgotadoLocal`): el modelo no se probó con los últimos cambios de reglas. Lo hace Claude.
+- [ ] **Encender el bot desde Ajustes** y vigilar los primeros días.
+- [ ] Más adelante, **evaluar Haiku** (`docs/cambio-a-haiku.md`; `BOT_MODELO`), más barato.
+
+### C. Unidades de negocio — las dos respuestas que faltan (Javier)
+- [ ] **Precios internos de Calle:** se sabe empanada S/ 3 y alfajor S/ 8 (sin cargar); falta el precio del resto de productos que salen a la calle.
+- [ ] **Precios internos de Mayoristas.**
+Se cargan en Unidades → Precios (solo Administración). Mientras falten, el reporte muestra esas líneas como «sin precio»; no se rompe nada.
+
+### D. Mifact — no bloquea
+- [ ] **BB-2501:** esperar a Mifact (segundo nivel); no reenviar ni anular. Cuando avisen, verificar en la base, solo lectura, que quede `aceptado` / 102.
+- [ ] **Anexo de Santa Marina:** lo saca el cliente del portal SOL de SUNAT → variable `MIFACT_BAKER_BROTHERS_CODIGO_ANEXO_SANTA_MARINA`.
+- [ ] **Plantilla de PDF:** ambas empresas usan la de Hermanos Loarte; verificarlo con el primer PDF de Baker Brothers.
+- [ ] **Archivo de productos de Santa Marina** (portal de Mifact) → con él se escribe la **migración 0060** (códigos de Mifact por empresa; necesita OK antes de la base real).
+- [ ] **Domicilio fiscal:** confirmarlo contra la ficha RUC.
+
+### E. Datos del negocio (Javier) — mejoran el sistema, no bloquean
+- [ ] Teléfonos de **74 mayoristas** (las dos «TIENDA» son internas y no lo necesitan).
+- [ ] **Excel del catálogo**: 17 productos que faltan, 16 diferencias y la decisión sobre Helados.
+- [ ] Fotos de unos **24 productos** y la foto oficial del **Cuchareable de alfajor** (ya lista en `BakeBrothers-datos-privados\fotos-para-subir\`; la sube el dueño desde Catálogo).
+- [ ] Precios de Mifact de Santa Marina: corregirlos (valen los de Cedros).
+- [ ] **Biografías de Instagram y Facebook** con «marca de CORPORACION HERMANOS LOARTE S.A.C.» (ayudan a que Meta apruebe el nombre visible).
+- [ ] Si había una **tarjeta en el portafolio hackeado**, bloquearla con el banco.
+
+### F. Después del lanzamiento
+- [ ] Plantillas automáticas por disparador (hoy se envían a mano desde Conversaciones).
+- [ ] Instagram con **Instagram Login** + App Review; respuestas automáticas a comentarios (rama `feature/respuestas-automaticas-instagram`, 0052 sin mergear: se escribió para el inicio de sesión de Facebook y hay que revisarla para Instagram Login, porque Meta no documenta las respuestas privadas para esa variante). Mensajes y comentarios de la página de Facebook y anuncios Click-to-WhatsApp: bloqueados hasta recuperar el portafolio viejo.
+- [ ] Emisión automática de comprobantes al confirmar el pago.
+- [ ] Analítica: activador y etiqueta de `whatsapp_click` en GTM/GA4; revisar el texto de cookies de la política; Search Console (sitemap, «Cambio de dirección», URLs bloqueadas); redirecciones 307 → 308.
+- [ ] Cambiar el login `adminbake@bake-brothers.com` por un correo del dominio nuevo (usuario real de Supabase Auth: con cuidado y OK).
+- [ ] `GET /api/products` no mira el stock por sede.
+- [ ] Pasar el repo a privado y comprobar que Coolify y Vercel siguen con acceso.
+- [ ] Decidir el plan de Supabase (el gratuito se pausa y no tiene copias automáticas).
+- Deuda menor: `DatePicker.jsx`/`Catering.jsx` de la tienda vieja (no enrutados) usan el huso del dispositivo; columna `sedes.horario` en desuso; registro huérfano `.git/worktrees/bb-main-check`; dos vulnerabilidades moderadas conocidas (`react-router`, `vitest`) que requieren majors.
 
 ## 6. Cómo trabajar en esta máquina / otro equipo
 
