@@ -13,29 +13,18 @@ export type ResultadoResponderConversacion =
   | { ok: true }
   | { ok: false; error: string; detalle?: unknown }
 
+type Conversacion = NonNullable<Awaited<ReturnType<typeof conversacionPorId>>>
+
 /**
- * Bandeja de Conversaciones del dashboard: un operador responde de verdad
- * por WhatsApp. Reusa enviarMensajeMeta — la misma función real que ya usa
- * el bot (bot/procesarWebhookWhatsApp.ts), no una segunda implementación.
- *
- * Orden estricto a propósito: primero se manda el mensaje real, y SOLO si
- * el envío tiene éxito se actualiza historial/estado — un "listo" falso acá
- * dejaría al operador pensando que el cliente recibió algo que nunca le
- * llegó. Si el envío falla, se devuelve el motivo real (nunca en silencio,
- * mismo criterio que ya aplica procesarMensajeWhatsAppEnBackground del lado
- * del bot) para que el operador lo vea en pantalla y decida qué hacer.
- *
- * Nunca confía en sede_id que mande el cliente: la sede sale de la propia
- * fila de la conversación en la base, y el acceso de un operador (no admin)
- * se verifica contra su propia sede — mismo criterio que crearPedidoDashboard.
+ * Lo que se revisa antes de mandar cualquier cosa por WhatsApp desde el panel (texto o archivo): que la conversación
+ * exista, que esta persona pueda atenderla (su local), que la ventana de 24 h esté abierta y desde qué número sale.
  */
-export async function responderConversacion(
+export async function prepararEnvioConversacion(
   client: pg.PoolClient,
   tenantId: string,
   operador: OperadorAutenticado,
-  conversacionId: string,
-  texto: string
-): Promise<ResultadoResponderConversacion> {
+  conversacionId: string
+): Promise<{ ok: true; conversacion: Conversacion; phoneNumberId: string } | { ok: false; error: string; detalle?: unknown }> {
   const conversacion = await conversacionPorId(client, tenantId, conversacionId)
   if (!conversacion) {
     return { ok: false, error: 'CONVERSACION_NO_ENCONTRADA' }
@@ -74,8 +63,39 @@ export async function responderConversacion(
     }
   }
 
+  return { ok: true, conversacion, phoneNumberId }
+}
+
+/**
+ * Bandeja de Conversaciones del dashboard: un operador responde de verdad
+ * por WhatsApp. Reusa enviarMensajeMeta — la misma función real que ya usa
+ * el bot (bot/procesarWebhookWhatsApp.ts), no una segunda implementación.
+ *
+ * Orden estricto a propósito: primero se manda el mensaje real, y SOLO si
+ * el envío tiene éxito se actualiza historial/estado — un "listo" falso acá
+ * dejaría al operador pensando que el cliente recibió algo que nunca le
+ * llegó. Si el envío falla, se devuelve el motivo real (nunca en silencio,
+ * mismo criterio que ya aplica procesarMensajeWhatsAppEnBackground del lado
+ * del bot) para que el operador lo vea en pantalla y decida qué hacer.
+ *
+ * Nunca confía en sede_id que mande el cliente: la sede sale de la propia
+ * fila de la conversación en la base, y el acceso de un operador (no admin)
+ * se verifica contra su propia sede — mismo criterio que crearPedidoDashboard.
+ */
+export async function responderConversacion(
+  client: pg.PoolClient,
+  tenantId: string,
+  operador: OperadorAutenticado,
+  conversacionId: string,
+  texto: string
+): Promise<ResultadoResponderConversacion> {
+  const prep = await prepararEnvioConversacion(client, tenantId, operador, conversacionId)
+  if (!prep.ok) return prep
+  const { conversacion, phoneNumberId } = prep
+
+  let wamid: string | null
   try {
-    await enviarMensajeMeta(conversacion.canal, phoneNumberId, conversacion.externalId, texto)
+    ;({ wamid } = await enviarMensajeMeta(conversacion.canal, phoneNumberId, conversacion.externalId, texto))
   } catch (err) {
     return { ok: false, error: 'ENVIO_FALLIDO', detalle: err instanceof Error ? err.message : String(err) }
   }
@@ -89,9 +109,11 @@ export async function responderConversacion(
   const autor = await nombreVisibleDelOperador(client, operador.id)
   await agregarMensajeOperador(client, conversacionId, texto, nuevoEstado, {
     autor,
+    autorId: operador.id,
     // Responder una conversación sin local es tomarla: queda en el local de quien contesta (un admin no tiene local).
     sedeAAsignar: conversacion.sedeId ? null : operador.sedeId,
     atendidaPor: nuevoEstado === 'atendida_por_operador' ? autor : null,
+    wamid,
   })
 
   return { ok: true }

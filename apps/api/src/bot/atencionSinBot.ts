@@ -132,11 +132,11 @@ export async function atenderMensajeSinBot(
 
   if (resultado.bienvenida) {
     try {
-      await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, resultado.bienvenida)
+      const { wamid } = await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, resultado.bienvenida)
       // Se anota en el historial solo si salió de verdad (así el equipo ve qué recibió el cliente).
       await pool.query(
         `update conversaciones set historial = historial || $2::jsonb where id = $1`,
-        [conversacionId, JSON.stringify([{ rol: 'bot', texto: resultado.bienvenida, en: new Date().toISOString(), automatico: true }])]
+        [conversacionId, JSON.stringify([{ rol: 'bot', texto: resultado.bienvenida, en: new Date().toISOString(), automatico: true, ...(wamid ? { wamid } : {}) }])]
       )
     } catch (err) {
       // El cliente ya quedó en la cola de la gente: que no salga el saludo no es un error del flujo.

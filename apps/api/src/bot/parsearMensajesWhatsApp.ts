@@ -1,3 +1,5 @@
+import { errorDeEntrega, estadoEntregaDeMeta, type ErrorEntrega, type EstadoEntrega } from '@bakebrothers/domain'
+
 /**
  * El mismo webhook de Meta recibe eventos de Messenger (`object: "page"`) e
  * Instagram (`object: "instagram"`) — ninguno de los dos tiene parser real
@@ -273,4 +275,53 @@ export function parsearMensajesWhatsApp(payload: unknown): MensajeWhatsAppEntran
     }
   }
   return mensajes
+}
+
+/** Un cambio de estado de un mensaje que mandamos (bot o persona): enviado, entregado, leído o fallido. */
+export interface EstadoWhatsAppEntrante {
+  phoneNumberId: string
+  /** wamid del mensaje que mandamos. */
+  wamid: string
+  /** A quién se mandó (wa_id del cliente). */
+  destinatario: string
+  estado: EstadoEntrega
+  /** ISO, desde el `timestamp` de Meta (o ahora si no viene). */
+  en: string
+  error?: ErrorEntrega
+}
+
+/**
+ * Extrae los `statuses` de un payload de WhatsApp Cloud API. Ignora los estados que no son de entrega (p. ej.
+ * `deleted`) y lo mal formado. Nunca lanza.
+ */
+export function parsearEstadosWhatsApp(payload: unknown): EstadoWhatsAppEntrante[] {
+  const estados: EstadoWhatsAppEntrante[] = []
+  if (typeof payload !== 'object' || payload === null) return estados
+  const body = payload as Record<string, unknown>
+  if (body.object !== 'whatsapp_business_account' || !Array.isArray(body.entry)) return estados
+  for (const entry of body.entry) {
+    const changes = (entry as Record<string, unknown> | null)?.changes
+    if (!Array.isArray(changes)) continue
+    for (const change of changes) {
+      const value = (change as Record<string, unknown> | null)?.value as Record<string, unknown> | undefined
+      const phoneNumberId = (value?.metadata as Record<string, unknown> | undefined)?.phone_number_id
+      if (typeof phoneNumberId !== 'string' || !Array.isArray(value?.statuses)) continue
+      for (const s of value.statuses as Record<string, unknown>[]) {
+        if (typeof s !== 'object' || s === null) continue
+        const estado = estadoEntregaDeMeta(s.status)
+        if (!estado || typeof s.id !== 'string' || !s.id || typeof s.recipient_id !== 'string') continue
+        const segundos = typeof s.timestamp === 'string' ? Number(s.timestamp) : typeof s.timestamp === 'number' ? s.timestamp : NaN
+        const en = Number.isFinite(segundos) ? new Date(segundos * 1000).toISOString() : new Date().toISOString()
+        estados.push({
+          phoneNumberId,
+          wamid: s.id,
+          destinatario: s.recipient_id,
+          estado,
+          en,
+          ...(estado === 'fallido' ? { error: errorDeEntrega(Array.isArray(s.errors) ? s.errors[0] : undefined) } : {}),
+        })
+      }
+    }
+  }
+  return estados
 }

@@ -129,6 +129,15 @@ export function mensajeDeErrorDeEnvio(err) {
       return 'Completa todos los campos de la plantilla.'
     case 'ENVIO_FALLIDO':
       return 'WhatsApp no aceptó el mensaje. No se envió nada.'
+    case 'TIPO_NO_PERMITIDO':
+    case 'ARCHIVO_NO_COINCIDE':
+      return 'Solo se pueden enviar fotos (JPG o PNG) y PDF.'
+    case 'ARCHIVO_MUY_GRANDE':
+      return err.detalle || 'El archivo es demasiado grande.'
+    case 'ARCHIVO_VACIO':
+      return 'El archivo está vacío.'
+    case 'PIE_MUY_LARGO':
+      return 'El texto que acompaña al archivo es demasiado largo.'
     default:
       return err?.message ?? 'No se pudo completar la acción.'
   }

@@ -5,6 +5,8 @@ import { exigirAdmin, exigirPerfil, verificarJwtOperador } from '../auth/verific
 import { responderConversacion } from '../services/responderConversacion.js'
 import { enviarPlantillaConversacion, plantillasDeConversacion } from '../services/plantillasConversacion.js'
 import { urlDeMediaDeConversacion } from '../services/mediaConversacion.js'
+import { enviarAdjuntoConversacion, MAX_CARACTERES_PIE } from '../services/adjuntoConversacion.js'
+import { MAX_BYTES_ARCHIVO, MIMES_ENVIO_PERMITIDOS } from '../bot/meta.js'
 import { asignarSedeDeConversacion, gestionarConversacion, type AccionConversacion } from '../services/gestionarConversacion.js'
 
 const ERROR_A_CODIGO_HTTP: Record<string, number> = {
@@ -32,6 +34,12 @@ const ERROR_A_CODIGO_HTTP: Record<string, number> = {
   ARCHIVO_NO_GUARDADO: 410,
   STORAGE_NO_CONFIGURADO: 503,
   STORAGE_NO_DISPONIBLE: 502,
+  // Enviar un archivo: tipo, tamaño o contenido no válidos.
+  TIPO_NO_PERMITIDO: 415,
+  ARCHIVO_VACIO: 400,
+  ARCHIVO_MUY_GRANDE: 413,
+  ARCHIVO_NO_COINCIDE: 415,
+  PIE_MUY_LARGO: 400,
 }
 
 const responderConversacionSchema = z.object({
@@ -82,6 +90,36 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
     )
     if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 502).send(resultado)
     return reply.code(200).header('Cache-Control', 'no-store').send(resultado)
+  })
+
+  // Enviar una foto (JPG/PNG) o un PDF al cliente. El cuerpo es el archivo tal cual (Content-Type = su tipo); el
+  // nombre y el pie van en la query. Encapsulado aparte para que el límite de 25 MB solo aplique a esta ruta.
+  app.register(async (instancia) => {
+    instancia.addContentTypeParser(
+      [...MIMES_ENVIO_PERMITIDOS],
+      { parseAs: 'buffer', bodyLimit: MAX_BYTES_ARCHIVO + 1024 },
+      (_req, cuerpo, done) => done(null, cuerpo)
+    )
+    instancia.post('/api/dashboard/conversaciones/:id/adjunto', { preHandler: atiendeConversaciones, bodyLimit: MAX_BYTES_ARCHIVO + 1024 }, async (req, reply) => {
+      const { id } = idSchema.parse(req.params)
+      const { nombre, pie } = z
+        .object({ nombre: z.string().max(300).default(''), pie: z.string().max(MAX_CARACTERES_PIE * 2).optional() })
+        .parse(req.query ?? {})
+      if (!Buffer.isBuffer(req.body)) {
+        return reply.code(415).send({ ok: false, error: 'TIPO_NO_PERMITIDO', detalle: 'Solo se pueden enviar fotos (JPG o PNG) y PDF.' })
+      }
+      const operador = req.operador!
+      const resultado = await withTenantTx(req.tenantId, (client) =>
+        enviarAdjuntoConversacion(client, req.tenantId, operador, id, {
+          bytes: req.body as Buffer,
+          mimeType: String(req.headers['content-type'] ?? ''),
+          nombreArchivo: nombre,
+          ...(pie ? { pie } : {}),
+        })
+      )
+      if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 502).send(resultado)
+      return reply.code(200).send(resultado)
+    })
   })
 
   // Plantillas aprobadas de Meta: se leen de Meta (no se escriben a mano) y sirven para escribirle a un cliente cuya

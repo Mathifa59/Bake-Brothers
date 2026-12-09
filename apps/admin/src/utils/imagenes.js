@@ -35,3 +35,42 @@ export async function comprimirImagen(archivo, { maxLado = 1280, maxBytes = MAX_
 }
 
 export const extensionDeTipo = (tipo) => (tipo === 'image/jpeg' ? 'jpg' : 'webp')
+
+/** WhatsApp acepta fotos JPG o PNG de hasta 5 MB. */
+export const MAX_BYTES_FOTO_WHATSAPP = 5 * 1024 * 1024
+
+/**
+ * Deja una foto lista para mandar por WhatsApp: si ya es JPG/PNG y pesa menos de 5 MB se manda tal cual; si no (HEIC,
+ * WebP, una foto enorme de la cámara) se convierte a JPEG, lado largo máx. 2048 px, bajando la calidad hasta que quepa.
+ * Devuelve un File con su nombre (extensión .jpg si se convirtió).
+ */
+export async function prepararFotoParaWhatsApp(archivo) {
+  if ((archivo.type === 'image/jpeg' || archivo.type === 'image/png') && archivo.size <= MAX_BYTES_FOTO_WHATSAPP) return archivo
+  let bitmap
+  try {
+    bitmap = await createImageBitmap(archivo, { imageOrientation: 'from-image' })
+  } catch {
+    throw new Error('Este formato de foto no se puede enviar desde aquí. Usa una foto JPG o PNG.')
+  }
+  try {
+    let lado = 2048
+    let calidad = 0.85
+    for (let intento = 0; intento < 10; intento++) {
+      const escala = Math.min(1, lado / Math.max(bitmap.width, bitmap.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(bitmap.width * escala))
+      canvas.height = Math.max(1, Math.round(bitmap.height * escala))
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      const blob = await aBlob(canvas, 'image/jpeg', calidad)
+      if (blob && blob.size <= MAX_BYTES_FOTO_WHATSAPP - 64 * 1024) {
+        const base = (archivo.name || 'foto').replace(/\.[^.]+$/, '')
+        return new File([blob], `${base}.jpg`, { type: 'image/jpeg' })
+      }
+      if (calidad > 0.6) calidad -= 0.1
+      else lado = Math.round(lado * 0.8)
+    }
+    throw new Error('No se pudo reducir la foto a menos de 5 MB. Prueba con otra.')
+  } finally {
+    bitmap.close?.()
+  }
+}

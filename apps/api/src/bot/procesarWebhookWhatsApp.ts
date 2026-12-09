@@ -1,7 +1,7 @@
 import type pg from 'pg'
 import type { FastifyBaseLogger } from 'fastify'
 import { pool, withTenantTx } from '../db.js'
-import { sedePorPhoneNumberId, encontrarOCrearConversacion, vincularClienteConversacion } from '../repositories/conversacionesRepo.js'
+import { sedePorPhoneNumberId, encontrarOCrearConversacion, vincularClienteConversacion, anotarWamidSalida } from '../repositories/conversacionesRepo.js'
 import { procesarMensajeEntrante } from './cerebro.js'
 import { enviarMensajeMeta } from './meta.js'
 import { procesarCapturaWhatsApp } from './procesarCapturaPago.js'
@@ -162,9 +162,12 @@ export async function procesarMensajeWhatsAppEnBackground(
       )
       if (!r) return
       if (r.respuesta) {
-        await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, r.respuesta).catch((err) => {
-          logger.warn({ err, conversacionId }, 'No se pudo enviar el aviso fijo al cliente (la conversación igual quedó para una persona)')
-        })
+        const respuestaFija = r.respuesta
+        await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, respuestaFija)
+          .then(({ wamid }) => anotarWamidSalida(pool, conversacionId, respuestaFija, wamid))
+          .catch((err) => {
+            logger.warn({ err, conversacionId }, 'No se pudo enviar el aviso fijo al cliente (la conversación igual quedó para una persona)')
+          })
       }
       const conPersona = r.estadoDespues === 'escalada' || r.estadoDespues === 'atendida_por_operador'
       if (conPersona) {
@@ -208,7 +211,10 @@ export async function procesarMensajeWhatsAppEnBackground(
     // null = la conversación ya estaba escalada/atendida por un operador —
     // procesarMensajeEntrante no generó ninguna respuesta del bot que mandar.
     if (resultado) {
-      await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, resultado.textoRespuesta)
+      const { wamid } = await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, resultado.textoRespuesta)
+      await anotarWamidSalida(pool, conversacionId, resultado.textoRespuesta, wamid).catch((err) =>
+        logger.warn({ err, conversacionId }, 'No se pudo anotar el wamid de la respuesta del bot (sin estados de entrega para ese mensaje)')
+      )
     }
     // Todo pedido que el bot registra se avisa al equipo (campana + push, a quien tiene el «aviso de órdenes» y del local
     // del pedido). Uno PARA HOY ya viene validado (stock, horario del local, no solo por encargo) y el local tiene que

@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { combinarEntrega, type EntregaMensaje } from '@bakebrothers/domain'
 import { encontrarOCrearClienteDeWhatsApp } from './ordersRepo.js'
 
 export type CanalConversacion = 'whatsapp' | 'facebook' | 'instagram'
@@ -80,9 +81,28 @@ export async function agregarMensajeOperador(
   nuevoEstado: EstadoConversacionDb,
   // autor: nombre de quien respondió (se muestra en el chat). sedeAAsignar: si la conversación no tenía local, el
   // de quien la atiende. atendidaPor: se guarda para mostrar «Atiende: …» en la bandeja.
-  opciones: { autor?: string; sedeAAsignar?: string | null; atendidaPor?: string | null; plantilla?: string } = {}
+  // wamid: el id que devolvió Meta (para enlazar los estados de entrega). extra: archivo enviado (media, pie, tipo).
+  opciones: {
+    autor?: string
+    /** id de la cuenta que envió (para avisarle por push si Meta no entrega el mensaje). */
+    autorId?: string
+    sedeAAsignar?: string | null
+    atendidaPor?: string | null
+    plantilla?: string
+    wamid?: string | null
+    extra?: Record<string, unknown>
+  } = {}
 ): Promise<void> {
-  const nuevoMensaje = { rol: 'operador', texto, en: new Date().toISOString(), ...(opciones.autor ? { autor: opciones.autor } : {}), ...(opciones.plantilla ? { plantilla: opciones.plantilla } : {}) }
+  const nuevoMensaje = {
+    rol: 'operador',
+    texto,
+    en: new Date().toISOString(),
+    ...(opciones.autor ? { autor: opciones.autor } : {}),
+    ...(opciones.autorId ? { autorId: opciones.autorId } : {}),
+    ...(opciones.plantilla ? { plantilla: opciones.plantilla } : {}),
+    ...(opciones.wamid ? { wamid: opciones.wamid } : {}),
+    ...(opciones.extra ?? {}),
+  }
   await client.query(
     `update conversaciones
         set historial = historial || $1::jsonb,
@@ -203,4 +223,89 @@ export async function vincularClienteConversacion(
     await client.query(`update conversaciones set customer_id = $2 where id = $1 and customer_id is distinct from $2`, [conversacionId, customerId])
   }
   return customerId
+}
+
+type Consultable = pg.Pool | pg.PoolClient
+
+/**
+ * Enlaza el wamid que devolvió Meta con el mensaje que el bot ya anotó en el historial (el bot escribe su respuesta
+ * antes de enviarla): la última entrada del bot u operador con ese texto y sin wamid. Sin wamid no hay estados de
+ * entrega para ese mensaje, pero nunca rompe el flujo.
+ */
+export async function anotarWamidSalida(db: Consultable, conversacionId: string, texto: string, wamid: string | null): Promise<void> {
+  if (!wamid) return
+  await db.query(
+    `update conversaciones c
+        set historial = jsonb_set(c.historial, array[x.idx::text, 'wamid'], to_jsonb($3::text))
+       from (
+         select (e.ord - 1) as idx
+           from conversaciones c2, jsonb_array_elements(c2.historial) with ordinality e(m, ord)
+          where c2.id = $1
+            and e.m->>'rol' in ('bot', 'operador')
+            and e.m->>'texto' = $2
+            and not (e.m ? 'wamid')
+          order by e.ord desc
+          limit 1
+       ) x
+      where c.id = $1`,
+    [conversacionId, texto, wamid]
+  )
+}
+
+export type ResultadoEstadoEntrega = 'aplicado' | 'sin_cambio' | 'no_encontrado'
+
+/** Lo que hace falta para avisar a quien envió un mensaje que Meta acaba de marcar como fallido. */
+export interface FalloDeEntregaNuevo {
+  conversacionId: string
+  sedeId: string | null
+  /** Cuenta del panel que lo envió; null si lo mandó el bot (o un mensaje automático). */
+  autorId: string | null
+  /** Texto del mensaje que no llegó (lo que ve el equipo en la burbuja). */
+  texto: string
+  motivo: string
+}
+
+/**
+ * Anota un estado de entrega (enviado/entregado/leído/fallido) en la entrada del historial con ese wamid. La
+ * conversación se busca por el cliente (destinatario) y, si se puede, por el número que lo mandó. Un estado nunca
+ * retrocede (combinarEntrega). `no_encontrado` si el mensaje todavía no está anotado (llegó el estado antes que la
+ * escritura): quien llama puede reintentar.
+ */
+export async function aplicarEstadoEntrega(
+  client: pg.PoolClient,
+  e: { phoneNumberId: string; wamid: string; destinatario: string; entrega: EntregaMensaje }
+): Promise<{ resultado: ResultadoEstadoEntrega; falloNuevo?: FalloDeEntregaNuevo }> {
+  const { rows } = await client.query(
+    `select id, sede_id, historial from conversaciones
+      where canal = 'whatsapp' and external_id = $1
+        and historial @> jsonb_build_array(jsonb_build_object('wamid', $2::text))
+      order by (whatsapp_phone_number_id = $3) desc nulls last
+      limit 1
+      for update`,
+    [e.destinatario, e.wamid, e.phoneNumberId]
+  )
+  const fila = rows[0] as { id: string; sede_id: string | null; historial: Record<string, unknown>[] } | undefined
+  if (!fila) return { resultado: 'no_encontrado' }
+  const historial = Array.isArray(fila.historial) ? fila.historial : []
+  const idx = historial.findIndex((m) => m?.wamid === e.wamid && m?.rol !== 'cliente')
+  if (idx < 0) return { resultado: 'no_encontrado' }
+  const actual = historial[idx].entrega as EntregaMensaje | undefined
+  const combinada = combinarEntrega(actual, e.entrega)
+  if (actual && actual.estado === combinada.estado && actual.en === combinada.en) return { resultado: 'sin_cambio' }
+  await client.query(
+    `update conversaciones set historial = jsonb_set(historial, array[$2::text, 'entrega'], $3::jsonb) where id = $1`,
+    [fila.id, String(idx), JSON.stringify(combinada)]
+  )
+  // Solo la PRIMERA vez que queda fallido se avisa (Meta puede repetir el estado).
+  const falloNuevo: FalloDeEntregaNuevo | undefined =
+    combinada.estado === 'fallido' && actual?.estado !== 'fallido'
+      ? {
+          conversacionId: fila.id,
+          sedeId: fila.sede_id,
+          autorId: typeof historial[idx].autorId === 'string' ? (historial[idx].autorId as string) : null,
+          texto: String(historial[idx].texto ?? ''),
+          motivo: combinada.error?.motivo ?? 'Meta no entregó el mensaje.',
+        }
+      : undefined
+  return { resultado: 'aplicado', ...(falloNuevo ? { falloNuevo } : {}) }
 }

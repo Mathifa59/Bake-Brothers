@@ -222,3 +222,60 @@ function extraerWamid(cuerpo: string): string | null {
     return null
   }
 }
+
+/** Lo que el equipo puede mandar desde el panel: foto (JPEG/PNG, lo que acepta WhatsApp como imagen) y PDF. */
+export const MIMES_ENVIO_PERMITIDOS = ['image/jpeg', 'image/png', 'application/pdf'] as const
+export type MimeEnvio = (typeof MIMES_ENVIO_PERMITIDOS)[number]
+/** WhatsApp acepta imágenes de hasta 5 MB; un documento se limita a 25 MB (igual que el bucket donde se guarda copia). */
+export const MAX_BYTES_ENVIO: Record<MimeEnvio, number> = {
+  'image/jpeg': 5 * 1024 * 1024,
+  'image/png': 5 * 1024 * 1024,
+  'application/pdf': MAX_BYTES_ARCHIVO,
+}
+
+/** Sube un archivo a WhatsApp (`POST /{phone_number_id}/media`) y devuelve su media_id. Falla visible. */
+export async function subirMediaMeta(remitentePhoneNumberId: string, bytes: Buffer, mimeType: MimeEnvio, nombreArchivo: string): Promise<string> {
+  const token = await obtenerTokenWhatsApp(remitentePhoneNumberId)
+  const form = new FormData()
+  form.append('messaging_product', 'whatsapp')
+  form.append('type', mimeType)
+  form.append('file', new Blob([new Uint8Array(bytes)], { type: mimeType }), nombreArchivo)
+  const res = await fetch(`https://graph.facebook.com/${env.META_GRAPH_VERSION}/${remitentePhoneNumberId}/media`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  })
+  const cuerpo = await res.text().catch(() => '')
+  if (!res.ok) throw new Error(`subirMediaMeta: la Cloud API de Meta respondió ${res.status} — ${cuerpo}`)
+  let id: unknown
+  try {
+    id = (JSON.parse(cuerpo) as { id?: unknown }).id
+  } catch {
+    /* abajo */
+  }
+  if (typeof id !== 'string' || !id) throw new Error('subirMediaMeta: Meta no devolvió el id del archivo')
+  return id
+}
+
+/** Envía una foto o un documento ya subido (`type: image` / `type: document`), con pie opcional. */
+export async function enviarMediaMeta(
+  remitentePhoneNumberId: string,
+  destinatarioId: string,
+  tipo: 'image' | 'document',
+  mediaId: string,
+  opciones: { pie?: string; nombreArchivo?: string } = {}
+): Promise<ResultadoEnvioMeta> {
+  const token = await obtenerTokenWhatsApp(remitentePhoneNumberId)
+  const contenido =
+    tipo === 'image'
+      ? { id: mediaId, ...(opciones.pie ? { caption: opciones.pie } : {}) }
+      : { id: mediaId, ...(opciones.pie ? { caption: opciones.pie } : {}), ...(opciones.nombreArchivo ? { filename: opciones.nombreArchivo } : {}) }
+  const res = await fetch(`https://graph.facebook.com/${env.META_GRAPH_VERSION}/${remitentePhoneNumberId}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: destinatarioId, type: tipo, [tipo]: contenido }),
+  })
+  const cuerpo = await res.text().catch(() => '')
+  if (!res.ok) throw new Error(`enviarMediaMeta: la Cloud API de Meta respondió ${res.status} — ${cuerpo}`)
+  return { wamid: extraerWamid(cuerpo) }
+}

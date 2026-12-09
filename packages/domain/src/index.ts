@@ -346,3 +346,20 @@ export {
   type PlanReversion,
   type ReglaPorcionadoVista,
 } from './porcionado.js'
+
+export {
+  combinarEntrega,
+  errorDeEntrega,
+  estadoEntregaDeMeta,
+  type EntregaMensaje,
+  type ErrorEntrega,
+  type EstadoEntrega,
+} from './entregaWhatsApp.js'
+
+export {
+  UMBRAL_AVISO_ALMACENAMIENTO,
+  tamanoLegible,
+  usoContraLimite,
+  type NivelUso,
+  type UsoContraLimite,
+} from './almacenamiento.js'

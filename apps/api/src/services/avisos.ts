@@ -96,7 +96,7 @@ export interface PayloadPush {
   url: string
   /** Una notificación por conversación: la nueva reemplaza a la anterior en vez de apilarse. */
   tag: string
-  tipo: TipoAviso | 'prueba'
+  tipo: TipoAviso | 'prueba' | 'entrega_fallida'
 }
 
 const esDeConversacion = (tipo: TipoAviso) => tipo === 'mensaje_nuevo' || tipo === 'esperando_persona'
@@ -186,5 +186,40 @@ export async function avisarAlEquipo(
     await enviarPush(db, logger, destinatarios, payloadDeAviso(aviso))
   } catch (err) {
     logger.warn({ err, tipo: aviso.tipo }, 'No se pudo mandar el push de un aviso (el aviso sí quedó guardado)')
+  }
+}
+
+/**
+ * Meta no entregó un mensaje del panel o del bot: push SOLO a quien lo envió (sus dispositivos). Si lo mandó el bot
+ * (o un mensaje automático) no hay autor: avisa a quien atiende conversaciones de ese local, la misma regla que
+ * «esperando persona». No se guarda en la campana (no hay tipo de aviso para esto: no necesita migración); queda en
+ * rojo en la burbuja. NO LANZA.
+ */
+export async function avisarFalloDeEntrega(
+  db: pg.Pool | pg.PoolClient,
+  logger: Pick<FastifyBaseLogger, 'warn' | 'info'>,
+  fallo: { conversacionId: string; sedeId: string | null; autorId: string | null; texto: string; motivo: string }
+): Promise<ResultadoEnvioPush> {
+  try {
+    let suscripciones: SuscripcionPush[]
+    if (fallo.autorId && /^[0-9a-f-]{36}$/i.test(fallo.autorId)) {
+      const { rows } = await db.query(
+        `select id, usuario_id, endpoint, p256dh, auth from push_suscripciones where usuario_id = $1`,
+        [fallo.autorId]
+      )
+      suscripciones = rows.map((r) => ({ id: r.id, usuarioId: r.usuario_id, endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth }))
+    } else {
+      suscripciones = await destinatariosPush(db, 'esperando_persona', fallo.sedeId)
+    }
+    return await enviarPush(db, logger, suscripciones, {
+      titulo: fallo.autorId ? 'Tu mensaje no llegó al cliente' : 'Un mensaje del bot no llegó al cliente',
+      cuerpo: recortar(`«${recortar(fallo.texto, 50)}» · ${fallo.motivo}`),
+      url: `/#/conversaciones?c=${fallo.conversacionId}`,
+      tag: `fallo-${fallo.conversacionId}`,
+      tipo: 'entrega_fallida',
+    })
+  } catch (err) {
+    logger.warn({ err, conversacion: fallo.conversacionId }, 'No se pudo avisar de un mensaje no entregado')
+    return { enviados: 0, eliminadas: 0, fallidos: 0 }
   }
 }

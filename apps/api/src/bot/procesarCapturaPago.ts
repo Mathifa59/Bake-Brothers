@@ -1,6 +1,7 @@
 import type pg from 'pg'
 import type { FastifyBaseLogger } from 'fastify'
 import { pool, withTenantTx } from '../db.js'
+import { anotarWamidSalida } from '../repositories/conversacionesRepo.js'
 import { comoImagenLegible, descargarMediaWhatsApp, enviarMensajeMeta, type MediaDescargada } from './meta.js'
 import { leerComprobanteDePago } from './capturaPago.js'
 import { registrarPagoReportado } from '../services/pagoReportado.js'
@@ -142,7 +143,10 @@ export async function procesarCapturaWhatsApp(
       })
     }
 
-    if (respuesta) await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, respuesta)
+    if (respuesta) {
+      const { wamid } = await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, respuesta)
+      await anotarWamidSalida(pool, conversacionId, respuesta, wamid).catch(() => {})
+    }
     return { estadoAntes, estadoDespues }
   } catch (err) {
     // Ningún fallo puede quedar en silencio (Meta ya recibió su 200 y no va a reintentar): se loggea y la

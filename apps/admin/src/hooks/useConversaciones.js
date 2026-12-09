@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { enviarPlantillaConversacion, gestionarConversacion, responderConversacion } from '../lib/apiClient'
+import { enviarAdjuntoConversacion, enviarPlantillaConversacion, gestionarConversacion, responderConversacion } from '../lib/apiClient'
 import { traerTodo } from '../lib/datos'
 import { reproducirAvisoEscalada } from '../utils/sonidoAviso'
 import { indexarClientes } from '../utils/conversaciones'
@@ -86,6 +86,8 @@ export function useConversaciones() {
   }
   const enviarPlantilla = (conversacion, datos) =>
     ejecutar(conversacion, () => enviarPlantillaConversacion(conversacion.id, datos))
+  const enviarAdjunto = (conversacion, archivo, pie) =>
+    ejecutar(conversacion, () => enviarAdjuntoConversacion(conversacion.id, archivo, pie))
   const tomar = (conversacion, sedeId) =>
     ejecutar(conversacion, () => gestionarConversacion(conversacion.id, 'tomar', sedeId ? { sedeId } : {}))
   const devolverAlBot = (conversacion) => ejecutar(conversacion, () => gestionarConversacion(conversacion.id, 'devolver'))
@@ -102,6 +104,7 @@ export function useConversaciones() {
     limpiarError: () => setErrorAccion(null),
     enviarMensaje,
     enviarPlantilla,
+    enviarAdjunto,
     tomar,
     devolverAlBot,
     cerrar,

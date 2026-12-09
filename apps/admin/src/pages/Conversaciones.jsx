@@ -128,6 +128,7 @@ export default function Conversaciones() {
                   onAsignarSede={bandeja.asignarSede}
                   onEnviar={bandeja.enviarMensaje}
                   onEnviarPlantilla={bandeja.enviarPlantilla}
+                  onEnviarAdjunto={bandeja.enviarAdjunto}
                   respuestas={respuestas}
                 />
               )}

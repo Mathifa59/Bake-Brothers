@@ -306,3 +306,29 @@ export async function abrirPdfAutenticado(path, nombreArchivo = 'hoja.pdf') {
     throw err
   }
 }
+
+/**
+ * Manda una foto (JPG/PNG) o un PDF al cliente por WhatsApp. El archivo va tal cual en el cuerpo; nombre y pie en la
+ * query. Lanza un Error con .codigo/.detalle si falla (p. ej. ventana de 24 h cerrada o Meta rechazó el envío).
+ */
+export async function enviarAdjuntoConversacion(conversacionId, archivo, pie = '') {
+  const params = new URLSearchParams({ nombre: archivo.name || '' })
+  if (pie.trim()) params.set('pie', pie.trim())
+  const res = await pedirConAuth(`/api/dashboard/conversaciones/${encodeURIComponent(conversacionId)}/adjunto?${params}`, {
+    method: 'POST',
+    body: archivo,
+    headers: { 'Content-Type': archivo.type },
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const err = new Error(data.detalle || data.error || `Error del servidor (${res.status})`)
+    err.codigo = data.error
+    err.detalle = data.detalle
+    err.estado = res.status
+    throw err
+  }
+  return data
+}
+
+/** Espacio usado en Supabase (archivos y base) frente al límite del plan. Solo Administración. */
+export const usoAlmacenamiento = () => llamarApi('/api/dashboard/almacenamiento')

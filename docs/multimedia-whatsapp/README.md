@@ -13,7 +13,7 @@ Estado al 9-dic: **construido y probado en local. Sin commit, sin push, sin apli
 | 5. Escalar lo que el bot no lee | Hecho. Con el bot encendido, un audio, documento, video o mensaje no soportado no pasa por Claude. Pasa a una persona con aviso push, y el cliente recibe un aviso fijo («Recibimos tu audio 🙌 Una persona del equipo lo escucha…»). Una foto sigue el camino de la captura de pago (que ya existía). La ubicación, los contactos y los botones van al bot como texto. Un sticker solo queda anotado. |
 | 6. Push de multimedia | Hecho. El aviso dice «🎤 Nota de voz», «📄 Documento: x.pdf», «📷 Foto · pie»… Antes la foto con el bot encendido no avisaba; ahora sí. |
 
-**Bloque 2** (enviar imagen/PDF y estados de entrega): no empezado. No necesita otra migración: los estados se anotan en el mensaje dentro del historial.
+**Bloque 2** (enviar imagen/PDF y estados de entrega): construido en la rama `feature/multimedia-envio`, sin mergear (ver abajo). Sin migración.
 
 ## Migración 0060: espera tu OK
 
@@ -55,3 +55,41 @@ La API sube y firma los archivos con `SUPABASE_SERVICE_ROLE_KEY`, la misma varia
 3. Commit y push de la rama. Para probar con el número de prueba, la API tiene que correr este código: o apuntar Coolify a la rama, o mergear a `main` con tu OK.
 4. Me mandas desde tu celular audio, foto, PDF, ubicación, sticker y video. Reviso la base (solo lectura), el bucket y el panel.
 5. Merge a `main` con tu OK.
+
+---
+
+## Bloque 2 — enviar foto/PDF y estados de entrega (rama `feature/multimedia-envio`)
+
+**Enviar desde Conversaciones.** Botón 📎 junto al cuadro de texto (44 px, usable a 375 px) → vista previa (la foto, o el
+PDF con nombre y tamaño) → texto opcional que lo acompaña → «Enviar». Solo foto (JPG/PNG) y PDF. Una foto que no sea
+JPG/PNG o pase 5 MB se convierte a JPEG en el navegador antes de enviarla; el PDF tiene tope de 25 MB.
+`POST /api/dashboard/conversaciones/:id/adjunto` (el archivo tal cual en el cuerpo; nombre y pie en la query): mismas
+reglas que responder con texto (perfil de Conversaciones, local, ventana de 24 h, número por el que escribió el cliente)
+y la firma del archivo se revisa (un «PDF» que no empieza con `%PDF-` se rechaza). Orden: subir a Meta
+(`POST /{phone_number_id}/media`) → enviar (`type: image|document`) → recién entonces copia en el bucket privado, fila
+en `mensajes_media` y entrada en el historial. Si Meta lo rechaza, no queda nada anotado. **Con la ventana de 24 h
+cerrada** el clip sigue a la vista, atenuado, junto a «Elegir una plantilla»: al tocarlo explica que fotos y PDF tampoco
+se pueden enviar y que hay que mandar una plantilla primero.
+
+**Estados de entrega.** El webhook ahora lee los `statuses` de Meta (`parsearEstadosWhatsApp`) y los anota en la
+entrada del mensaje (`entrega: { estado, en, error? }`), buscándola por su wamid. Todos los envíos guardan ya su wamid:
+respuestas de personas, plantillas, archivos, respuestas del bot, avisos fijos y la bienvenida. Un estado nunca
+retrocede (un «entregado» que llega después del «leído» se ignora) y el fallido gana siempre. Si el estado llega antes
+de que el mensaje esté anotado, se reintenta a los 3, 10 y 30 s. En la burbuja: ✓ enviado, ✓✓ entregado, ✓✓ azul leído,
+y **fallido con borde rojo y el motivo en palabras del equipo** (códigos conocidos de Meta traducidos en
+`packages/domain/src/entregaWhatsApp.ts`; lo que dijo Meta queda debajo, en chico). **Aviso push del fallido**
+(`avisarFalloDeEntrega`): cada mensaje del panel guarda `autorId` (la cuenta que lo envió); la primera vez que Meta lo
+marca fallido, llega un push SOLO a los dispositivos de esa persona («Tu mensaje no llegó al cliente» · el mensaje · el
+motivo; tocarlo abre esa conversación). Si lo mandó el bot (o un mensaje automático) no hay autor: avisa a quien atiende
+conversaciones de ese local, con la misma regla que «esperando persona». No se repite si Meta repite el estado. Va solo
+por push, no a la campana (la campana no tiene ese tipo de aviso y agregarlo pediría migración). Los mensajes enviados
+antes de este cambio no tienen `autorId`: si fallaran, avisan como si fueran del bot. Sin migración.
+
+**Ajustes → Almacenamiento** (solo Administración): espacio de archivos (por bucket) y de la base frente al límite del
+plan, con aviso desde el 70 %. `GET /api/dashboard/almacenamiento`: `whatsapp-media` = suma de `mensajes_media`
+guardados; los demás buckets se listan por la API de Storage; la base con `pg_database_size`. Se recalcula cada 10 min.
+Los límites salen de `SUPABASE_PLAN`, `SUPABASE_LIMITE_STORAGE_MB` y `SUPABASE_LIMITE_BASE_MB` (por defecto Free:
+1 GB y 500 MB) porque el proyecto no puede leer su propio plan.
+
+Pruebas: `apps/api/test/envioEstadosWhatsApp.test.ts` (14) y dominio `entregaWhatsApp` (4) y `almacenamiento` (3).
+Capturas a 375 px (datos de ejemplo) en `bloque2/`.

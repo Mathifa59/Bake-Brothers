@@ -103,8 +103,9 @@ export async function enviarPlantillaConversacion(
   const armada = completarPlantilla(plantilla, entrada.valores)
   if (!armada.ok) return { ok: false, error: armada.error, faltan: armada.faltan }
 
+  let wamid: string | null
   try {
-    await enviarPlantillaMeta(phoneNumberId, conversacion.externalId, plantilla.nombre, plantilla.idioma, armada.componentes)
+    ;({ wamid } = await enviarPlantillaMeta(phoneNumberId, conversacion.externalId, plantilla.nombre, plantilla.idioma, armada.componentes))
   } catch (err) {
     return { ok: false, error: 'ENVIO_FALLIDO', detalle: err instanceof Error ? err.message : String(err) }
   }
@@ -115,9 +116,11 @@ export async function enviarPlantillaConversacion(
   const autor = await nombreVisibleDelOperador(client, operador.id)
   await agregarMensajeOperador(client, conversacionId, armada.texto, nuevoEstado, {
     autor,
+    autorId: operador.id,
     sedeAAsignar: conversacion.sedeId ? null : operador.sedeId,
     atendidaPor: nuevoEstado === 'atendida_por_operador' ? autor : null,
     plantilla: plantilla.nombre,
+    wamid,
   })
   return { ok: true, texto: armada.texto }
 }

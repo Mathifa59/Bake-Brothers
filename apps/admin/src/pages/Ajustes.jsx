@@ -4,6 +4,7 @@ import { useConfiguracionBot } from '../hooks/useConfiguracionBot'
 import { InterruptorBot } from '../components/bakeos/InterruptorBot'
 import { Cargando, ErrorCarga, Portada, Tarjeta } from '../components/bakeos/ui'
 import AvisosCelular, { InstalarPanel } from '../components/bakeos/AvisosCelular'
+import UsoAlmacenamiento from '../components/bakeos/UsoAlmacenamiento'
 
 const MAX_BIENVENIDA = 1000
 
@@ -89,6 +90,8 @@ function Bienvenida({ configuracion }) {
 /** Ajustes del panel: el interruptor del bot y su mensaje de bienvenida (dirección); los avisos del celular, para todos. */
 export default function Ajustes() {
   const configuracion = useConfiguracionBot()
+  const { perfil } = useAuth()
+  const esAdmin = perfil?.rol === 'admin'
   return (
     <>
       <Portada titulo="Ajustes" subtitulo="Bot de WhatsApp y avisos" accion={false} />
@@ -107,6 +110,12 @@ export default function Ajustes() {
         <h2 className="px-1 text-xs font-bold uppercase tracking-wider text-gris">Avisos en este celular</h2>
         <AvisosCelular />
         <InstalarPanel />
+        {esAdmin && (
+          <>
+            <h2 className="px-1 text-xs font-bold uppercase tracking-wider text-gris">Almacenamiento</h2>
+            <UsoAlmacenamiento />
+          </>
+        )}
       </div>
     </>
   )

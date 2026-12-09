@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { env } from '../env.js'
 import { verificarFirmaWebhook } from '../bot/meta.js'
-import { parsearMensajesWhatsApp, detectarCanalNoWhatsApp } from '../bot/parsearMensajesWhatsApp.js'
+import { parsearMensajesWhatsApp, parsearEstadosWhatsApp, detectarCanalNoWhatsApp } from '../bot/parsearMensajesWhatsApp.js'
+import { procesarEstadosWhatsApp } from '../bot/procesarEstadosWhatsApp.js'
 import { procesarMensajeWhatsAppEnBackground } from '../bot/procesarWebhookWhatsApp.js'
 import { marcarMensajeComoProcesado } from '../repositories/conversacionesRepo.js'
 import { phoneNumberIdsConectados } from '../repositories/whatsappConexionesRepo.js'
@@ -109,7 +110,12 @@ export function webhookRoutes(app: FastifyInstance) {
       // bot de Bake Brothers ni consumir idempotencia. Se loggea y se ignora
       // (200 igual — Meta no debe reintentar algo que nunca vamos a procesar).
       const parseados = parsearMensajesWhatsApp(req.body)
-      const conectados = await phoneNumberIdsConectados(pool, [...new Set(parseados.map((m) => m.phoneNumberId))])
+      // Estados de entrega (enviado/entregado/leído/fallido) de lo que mandamos: mismo filtro de número conectado.
+      const estadosParseados = parsearEstadosWhatsApp(req.body)
+      const conectados = await phoneNumberIdsConectados(pool, [
+        ...new Set([...parseados.map((m) => m.phoneNumberId), ...estadosParseados.map((e) => e.phoneNumberId)]),
+      ])
+      const estados = estadosParseados.filter((e) => conectados.has(e.phoneNumberId))
       const mensajes = parseados.filter((m) => {
         if (conectados.has(m.phoneNumberId)) return true
         app.log.warn(
@@ -128,12 +134,18 @@ export function webhookRoutes(app: FastifyInstance) {
 
       reply.code(200).send()
 
-      if (mensajesNuevos.length === 0) return
+      if (mensajesNuevos.length === 0 && estados.length === 0) return
 
       const tenant = await tenantPorSlug(env.DEFAULT_TENANT_SLUG)
       if (!tenant) {
         app.log.error({ slug: env.DEFAULT_TENANT_SLUG }, 'Webhook de Meta: no se pudo resolver el tenant por defecto')
         return
+      }
+
+      if (estados.length > 0) {
+        void procesarEstadosWhatsApp(app.log, tenant.id, estados).catch((err) => {
+          app.log.error({ err }, 'Fallo inesperado anotando estados de entrega de WhatsApp')
+        })
       }
 
       for (const mensaje of mensajesNuevos) {

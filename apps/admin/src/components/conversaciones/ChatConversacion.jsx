@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ChevronDown, ChevronUp, FileText, MessageSquareText, Plus, Send } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CheckCheck, ChevronDown, ChevronUp, FileText, MessageSquareText, Paperclip, Plus, Send } from 'lucide-react'
 import { estadoVentana24h, ultimos9 } from '@bakebrothers/domain'
 import { Pill } from '../bakeos/ui'
 import PanelContexto from './PanelContexto'
 import RespuestasRapidas from './RespuestasRapidas'
 import SelectorPlantilla from './SelectorPlantilla'
 import AdjuntoMensaje, { Contactos, Ubicacion } from './AdjuntoMensaje'
+import HojaAdjunto from './HojaAdjunto'
 import {
   ESTADOS_BANDEJA,
   agruparPorDia,
@@ -23,6 +24,15 @@ function textoDeBurbuja(m) {
   if (m.ubicacion || m.contactos) return m.pie ?? ''
   if (m.media && ETIQUETAS_MEDIA.some((e) => m.texto?.startsWith(e))) return m.pie ?? ''
   return m.texto
+}
+
+/** Estado de entrega de un mensaje nuestro (bot o persona), con los mismos signos que WhatsApp. */
+function MarcaEntrega({ m }) {
+  const estado = m.entrega?.estado ?? (m.wamid ? 'enviado' : null)
+  if (!estado || estado === 'fallido') return null
+  if (estado === 'enviado') return <Check size={14} className="text-gris" aria-label="Enviado" />
+  if (estado === 'entregado') return <CheckCheck size={14} className="text-gris" aria-label="Entregado" />
+  return <CheckCheck size={14} className="text-sky-600" aria-label="Leído" />
 }
 
 function Burbuja({ m, conversacionId }) {
@@ -46,16 +56,28 @@ function Burbuja({ m, conversacionId }) {
   const quien = esCliente ? null : esBot ? 'Bot' : (m.autor ?? 'Equipo')
   const texto = textoDeBurbuja(m)
   const conAdjunto = Boolean(m.media || m.ubicacion || m.contactos)
+  const fallido = !esCliente && m.entrega?.estado === 'fallido'
   return (
-    <div className={`flex min-w-0 max-w-[85%] flex-col gap-1.5 rounded-2xl px-3.5 py-2 text-[15px] leading-snug sm:max-w-[70%] ${conAdjunto ? 'w-[300px]' : ''} ${estilo}`}>
+    <div className={`flex min-w-0 max-w-[85%] flex-col gap-1.5 rounded-2xl px-3.5 py-2 text-[15px] leading-snug sm:max-w-[70%] ${conAdjunto ? 'w-[300px]' : ''} ${estilo} ${fallido ? 'ring-2 ring-red-500' : ''}`}>
       {quien && <span className={`text-[11px] font-bold ${esBot ? 'text-lila' : 'text-ok'}`}>{quien}</span>}
       {m.media && <AdjuntoMensaje conversacionId={conversacionId} media={m.media} />}
       {m.ubicacion && <Ubicacion ubicacion={m.ubicacion} />}
       {m.contactos && <Contactos contactos={m.contactos} />}
       {texto ? <p className={`whitespace-pre-wrap break-words ${noSoportado ? 'italic' : ''}`}>{texto}</p> : null}
       {noSoportado && <p className="text-[12px]">Ábrelo en el celular de la tienda o pídele al cliente que lo mande de otra forma.</p>}
-      <span className="self-end text-[10.5px] text-gris">
+      {fallido && (
+        <div role="alert" className="flex gap-1.5 rounded-xl bg-red-50 px-2.5 py-2 text-[12.5px] leading-snug text-red-800">
+          <AlertTriangle size={15} className="mt-px shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-bold">No se entregó al cliente</p>
+            <p>{m.entrega.error?.motivo ?? 'Meta no entregó el mensaje.'}</p>
+            {m.entrega.error?.detalleMeta && <p className="mt-0.5 break-words text-[11px] opacity-75">{m.entrega.error.detalleMeta}</p>}
+          </div>
+        </div>
+      )}
+      <span className="flex items-center gap-1 self-end text-[10.5px] text-gris">
         {m.plantilla ? `Plantilla · ${m.hora}` : m.hora}
+        {!esCliente && <MarcaEntrega m={m} />}
       </span>
     </div>
   )
@@ -132,12 +154,15 @@ export default function ChatConversacion({
   onAsignarSede,
   onEnviar,
   onEnviarPlantilla,
+  onEnviarAdjunto,
   respuestas,
 }) {
   const [texto, setTexto] = useState('')
   const [verMas, setVerMas] = useState(false)
   const [verRapidas, setVerRapidas] = useState(false)
   const [verPlantillas, setVerPlantillas] = useState(false)
+  const [adjunto, setAdjunto] = useState(null) // archivo elegido, en vista previa
+  const selectorArchivo = useRef(null)
   const [pedidosRelacionados, setPedidosRelacionados] = useState([])
   const [sedeParaTomar, setSedeParaTomar] = useState('')
   const cajaMensajes = useRef(null)
@@ -158,12 +183,14 @@ export default function ChatConversacion({
   //  1. Nadie la tomó todavía → botón para tomarla.   2. Tomada pero pasaron 24 h → elegir una plantilla.   3. Se puede escribir.
   const tomada = conversacion.estado === 'escalada' || conversacion.estado === 'atendida_por_operador'
   const ventanaCerrada = esWhatsApp && !ventana.abierta
+  const [avisoAdjuntoCerrado, setAvisoAdjuntoCerrado] = useState(false)
   const nombre = nombreDeConversacion(conversacion, cliente ? new Map([[ultimos9(conversacion.external_id), cliente]]) : null)
 
   useEffect(() => {
     setTexto('')
     setVerRapidas(false)
     setVerPlantillas(false)
+    setAdjunto(null)
     onLimpiarError()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversacion.id])
@@ -295,7 +322,7 @@ export default function ChatConversacion({
       </div>
 
       {esWhatsApp && <FranjaVentana ventana={ventana} />}
-      {errorAccion && !verPlantillas && (
+      {errorAccion && !verPlantillas && !adjunto && (
         <p role="alert" className="shrink-0 rounded-xl bg-red-50 px-3.5 py-2 text-sm text-red-700">
           {mensajeDeErrorDeEnvio(errorAccion)}
           {errorAccion.detalle && typeof errorAccion.detalle === 'string' ? <span className="block break-words text-xs opacity-80">{errorAccion.detalle}</span> : null}
@@ -342,14 +369,32 @@ export default function ChatConversacion({
             <p className="text-sm text-gris">
               WhatsApp no deja enviar texto libre pasadas las 24 horas. Elige una plantilla aprobada: cuando el cliente responda, se vuelve a abrir la ventana.
             </p>
-            <button
-              type="button"
-              onClick={() => setVerPlantillas(true)}
-              disabled={ocupado}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-tinta px-4 text-[15px] font-semibold text-white disabled:opacity-50"
-            >
-              <FileText size={18} aria-hidden="true" /> Elegir una plantilla
-            </button>
+            {avisoAdjuntoCerrado && (
+              <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Fotos y PDF tampoco se pueden enviar pasadas las 24 horas. Manda primero una plantilla; cuando el cliente responda, podrás adjuntar.
+              </p>
+            )}
+            <div className="flex gap-2">
+              {onEnviarAdjunto && (
+                <button
+                  type="button"
+                  onClick={() => setAvisoAdjuntoCerrado((v) => !v)}
+                  aria-label="Adjuntar foto o PDF (no disponible: ventana de 24 horas cerrada)"
+                  aria-expanded={avisoAdjuntoCerrado}
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-dashed border-borde bg-white text-gris/60 transition hover:text-gris"
+                >
+                  <Paperclip size={18} aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setVerPlantillas(true)}
+                disabled={ocupado}
+                className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-tinta px-4 text-[15px] font-semibold text-white disabled:opacity-50"
+              >
+                <FileText size={18} aria-hidden="true" /> Elegir una plantilla
+              </button>
+            </div>
           </div>
         ) : (
           <div className="flex items-end gap-2 rounded-2xl border border-borde bg-hueso p-2">
@@ -362,6 +407,33 @@ export default function ChatConversacion({
             >
               <MessageSquareText size={18} aria-hidden="true" />
             </button>
+            {onEnviarAdjunto && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => selectorArchivo.current?.click()}
+                  disabled={ocupado}
+                  aria-label="Adjuntar foto o PDF"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-borde bg-white text-gris transition hover:border-tinta/40 hover:text-tinta disabled:opacity-40"
+                >
+                  <Paperclip size={18} aria-hidden="true" />
+                </button>
+                <input
+                  ref={selectorArchivo}
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (f) {
+                      onLimpiarError()
+                      setAdjunto(f)
+                    }
+                  }}
+                />
+              </>
+            )}
             <textarea
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
@@ -388,6 +460,22 @@ export default function ChatConversacion({
           </div>
         )}
       </div>
+
+      {adjunto && (
+        <HojaAdjunto
+          archivo={adjunto}
+          ocupado={ocupado}
+          errorAccion={errorAccion}
+          onEnviar={async (archivo, pie) => {
+            const ok = await onEnviarAdjunto(conversacion, archivo, pie)
+            if (ok) setAdjunto(null)
+          }}
+          onCerrar={() => {
+            setAdjunto(null)
+            onLimpiarError()
+          }}
+        />
+      )}
 
       {verPlantillas && (
         <SelectorPlantilla
