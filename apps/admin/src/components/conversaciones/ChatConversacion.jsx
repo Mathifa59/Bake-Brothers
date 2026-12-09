@@ -6,6 +6,7 @@ import { Pill } from '../bakeos/ui'
 import PanelContexto from './PanelContexto'
 import RespuestasRapidas from './RespuestasRapidas'
 import SelectorPlantilla from './SelectorPlantilla'
+import AdjuntoMensaje, { Contactos, Ubicacion } from './AdjuntoMensaje'
 import {
   ESTADOS_BANDEJA,
   agruparPorDia,
@@ -15,20 +16,45 @@ import {
   telefonoDeConversacion,
 } from '../../utils/conversaciones'
 
-function Burbuja({ m }) {
+const ETIQUETAS_MEDIA = ['📷 Foto', '🎤 Audio', '🎤 Nota de voz', '📄 Documento', '🎬 Video', 'Sticker']
+
+/** Texto a mostrar debajo de un archivo: el pie si el texto es solo la etiqueta («📷 Foto · pie»), si no el texto. */
+function textoDeBurbuja(m) {
+  if (m.ubicacion || m.contactos) return m.pie ?? ''
+  if (m.media && ETIQUETAS_MEDIA.some((e) => m.texto?.startsWith(e))) return m.pie ?? ''
+  return m.texto
+}
+
+function Burbuja({ m, conversacionId }) {
   const esCliente = m.rol === 'cliente'
   const esBot = m.rol === 'bot'
-  const estilo = esCliente
-    ? 'self-start border border-borde bg-white text-tinta'
-    : esBot
-      ? 'self-end bg-lila-suave text-tinta'
-      : 'self-end bg-ok-suave text-tinta'
+  // Una reacción (👍 a un mensaje) se ve chiquita, sin burbuja.
+  if (m.tipo === 'reaction') {
+    return <p className="self-start px-2 text-[12px] text-gris">{m.texto} · {m.hora}</p>
+  }
+  const noSoportado = typeof m.tipo === 'string' && m.tipo.startsWith('no_soportado')
+  const esSticker = m.media?.tipo === 'sticker' && m.media?.estado === 'guardado'
+  const estilo = esSticker
+    ? 'self-start bg-transparent text-tinta'
+    : noSoportado
+      ? 'self-start border border-dashed border-amber-300 bg-amber-50 text-amber-900'
+      : esCliente
+        ? 'self-start border border-borde bg-white text-tinta'
+        : esBot
+          ? 'self-end bg-lila-suave text-tinta'
+          : 'self-end bg-ok-suave text-tinta'
   const quien = esCliente ? null : esBot ? 'Bot' : (m.autor ?? 'Equipo')
+  const texto = textoDeBurbuja(m)
+  const conAdjunto = Boolean(m.media || m.ubicacion || m.contactos)
   return (
-    <div className={`flex max-w-[85%] flex-col rounded-2xl px-3.5 py-2 text-[15px] leading-snug ${estilo}`}>
-      {quien && <span className={`mb-0.5 text-[11px] font-bold ${esBot ? 'text-lila' : 'text-ok'}`}>{quien}</span>}
-      <p className="whitespace-pre-wrap break-words">{m.texto}</p>
-      <span className="mt-1 self-end text-[10.5px] text-gris">
+    <div className={`flex min-w-0 max-w-[85%] flex-col gap-1.5 rounded-2xl px-3.5 py-2 text-[15px] leading-snug sm:max-w-[70%] ${conAdjunto ? 'w-[300px]' : ''} ${estilo}`}>
+      {quien && <span className={`text-[11px] font-bold ${esBot ? 'text-lila' : 'text-ok'}`}>{quien}</span>}
+      {m.media && <AdjuntoMensaje conversacionId={conversacionId} media={m.media} />}
+      {m.ubicacion && <Ubicacion ubicacion={m.ubicacion} />}
+      {m.contactos && <Contactos contactos={m.contactos} />}
+      {texto ? <p className={`whitespace-pre-wrap break-words ${noSoportado ? 'italic' : ''}`}>{texto}</p> : null}
+      {noSoportado && <p className="text-[12px]">Ábrelo en el celular de la tienda o pídele al cliente que lo mande de otra forma.</p>}
+      <span className="self-end text-[10.5px] text-gris">
         {m.plantilla ? `Plantilla · ${m.hora}` : m.hora}
       </span>
     </div>
@@ -262,7 +288,7 @@ export default function ChatConversacion({
           <div key={g.etiqueta} className="flex flex-col gap-1.5">
             <p className="my-2 self-center rounded-full bg-borde/70 px-3 py-1 text-[11px] font-bold text-gris">{g.etiqueta}</p>
             {g.mensajes.map((m) => (
-              <Burbuja key={m._i} m={m} />
+              <Burbuja key={m._i} m={m} conversacionId={conversacion.id} />
             ))}
           </div>
         ))}

@@ -149,29 +149,69 @@ export interface MediaDescargada {
 export const MAX_BYTES_MEDIA = 5 * 1024 * 1024
 const MIMES_IMAGEN_PERMITIDOS = ['image/jpeg', 'image/png', 'image/webp']
 
+/** Tope de lo que se guarda de un archivo del cliente (audio y video de WhatsApp llegan hasta 16 MB). Igual que el bucket. */
+export const MAX_BYTES_ARCHIVO = 25 * 1024 * 1024
+
+/** El archivo pasa el tope: no se descarga. `tamanoBytes` es lo que informó Meta (o lo que se alcanzó a leer). */
+export class ArchivoMuyGrandeError extends Error {
+  constructor(public readonly tamanoBytes: number | null) {
+    super('El archivo es demasiado grande')
+    this.name = 'ArchivoMuyGrandeError'
+  }
+}
+
+export interface ArchivoDescargado extends MediaDescargada {
+  tamanoBytes: number
+}
+
 /**
- * Descarga una imagen que mandó el cliente (WhatsApp Cloud API, dos pasos): primero `GET /{media_id}` devuelve
- * la URL temporal del archivo y su tipo; después se baja esa URL con el mismo token. Usa el token del número que
- * recibió el mensaje (whatsapp_conexiones), igual que el envío. Falla visible si Meta responde error, si el
- * tipo no es una imagen soportada o si pesa más de MAX_BYTES_MEDIA — nunca devuelve algo a medias.
+ * Descarga cualquier archivo que mandó el cliente (WhatsApp Cloud API, dos pasos): `GET /{media_id}` devuelve la URL
+ * temporal (vence en minutos) y su tipo; después se baja esa URL con el mismo token del número que recibió el mensaje.
+ * Lanza ArchivoMuyGrandeError si pasa `maxBytes` (antes de bajarlo si Meta informa el tamaño). Nunca devuelve algo a
+ * medias.
  */
-export async function descargarMediaWhatsApp(phoneNumberId: string, mediaId: string): Promise<MediaDescargada> {
+export async function descargarArchivoWhatsApp(phoneNumberId: string, mediaId: string, maxBytes: number = MAX_BYTES_ARCHIVO): Promise<ArchivoDescargado> {
   const token = await obtenerTokenWhatsApp(phoneNumberId)
   const cabeceras = { Authorization: `Bearer ${token}` }
 
   const meta = await fetch(`https://graph.facebook.com/${env.META_GRAPH_VERSION}/${encodeURIComponent(mediaId)}`, { headers: cabeceras })
-  if (!meta.ok) throw new Error(`descargarMediaWhatsApp: Meta respondió ${meta.status} al pedir el archivo ${mediaId}`)
+  if (!meta.ok) throw new Error(`descargarArchivoWhatsApp: Meta respondió ${meta.status} al pedir el archivo ${mediaId}`)
   const info = (await meta.json().catch(() => ({}))) as { url?: unknown; mime_type?: unknown; file_size?: unknown }
-  if (typeof info.url !== 'string') throw new Error('descargarMediaWhatsApp: Meta no devolvió la URL del archivo')
+  if (typeof info.url !== 'string') throw new Error('descargarArchivoWhatsApp: Meta no devolvió la URL del archivo')
   const mimeType = typeof info.mime_type === 'string' ? info.mime_type : ''
-  if (!MIMES_IMAGEN_PERMITIDOS.includes(mimeType)) throw new Error(`descargarMediaWhatsApp: tipo de archivo no soportado (${mimeType || 'desconocido'})`)
-  if (typeof info.file_size === 'number' && info.file_size > MAX_BYTES_MEDIA) throw new Error('descargarMediaWhatsApp: el archivo es demasiado grande')
+  const tamanoInformado = typeof info.file_size === 'number' ? info.file_size : Number.isFinite(Number(info.file_size)) ? Number(info.file_size) : null
+  if (tamanoInformado !== null && tamanoInformado > maxBytes) throw new ArchivoMuyGrandeError(tamanoInformado)
 
   const archivo = await fetch(info.url, { headers: cabeceras })
-  if (!archivo.ok) throw new Error(`descargarMediaWhatsApp: la descarga respondió ${archivo.status}`)
+  if (!archivo.ok) throw new Error(`descargarArchivoWhatsApp: la descarga respondió ${archivo.status}`)
+  const largo = Number(archivo.headers?.get?.('content-length') ?? NaN)
+  if (Number.isFinite(largo) && largo > maxBytes) throw new ArchivoMuyGrandeError(largo)
   const bytes = Buffer.from(await archivo.arrayBuffer())
-  if (bytes.length > MAX_BYTES_MEDIA) throw new Error('descargarMediaWhatsApp: el archivo es demasiado grande')
-  return { bytes, mimeType }
+  if (bytes.length > maxBytes) throw new ArchivoMuyGrandeError(bytes.length)
+  return { bytes, mimeType, tamanoBytes: bytes.length }
+}
+
+/**
+ * Imagen para leer una captura de pago: la misma descarga, solo jpeg/png/webp y hasta MAX_BYTES_MEDIA. Falla visible
+ * si el tipo no es una imagen soportada o si pesa demasiado.
+ */
+export async function descargarMediaWhatsApp(phoneNumberId: string, mediaId: string): Promise<MediaDescargada> {
+  let archivo: ArchivoDescargado
+  try {
+    archivo = await descargarArchivoWhatsApp(phoneNumberId, mediaId, MAX_BYTES_MEDIA)
+  } catch (err) {
+    if (err instanceof ArchivoMuyGrandeError) throw new Error('descargarMediaWhatsApp: el archivo es demasiado grande')
+    throw err
+  }
+  return comoImagenLegible(archivo)
+}
+
+/** Valida que un archivo ya descargado sea una imagen que el modelo puede leer. */
+export function comoImagenLegible(archivo: MediaDescargada): MediaDescargada {
+  const mimeType = archivo.mimeType.split(';')[0].trim()
+  if (!MIMES_IMAGEN_PERMITIDOS.includes(mimeType)) throw new Error(`descargarMediaWhatsApp: tipo de archivo no soportado (${mimeType || 'desconocido'})`)
+  if (archivo.bytes.length > MAX_BYTES_MEDIA) throw new Error('descargarMediaWhatsApp: el archivo es demasiado grande')
+  return { bytes: archivo.bytes, mimeType }
 }
 
 function extraerWamid(cuerpo: string): string | null {

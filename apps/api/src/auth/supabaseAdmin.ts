@@ -1,6 +1,7 @@
 /**
- * Cliente mínimo del API de ADMINISTRACIÓN de Supabase Auth (GoTrue). Es el ÚNICO lugar del repo que usa la llave de
- * servicio (`SUPABASE_SERVICE_ROLE_KEY`), que se salta toda la seguridad de Supabase (RLS incluida). Reglas:
+ * Cliente mínimo del API de ADMINISTRACIÓN de Supabase Auth (GoTrue). Junto con storage/whatsappMedia.ts (que reusa
+ * `urlSupabase`/`cabecerasDeServicio`), es el único lugar del repo que usa la llave de servicio
+ * (`SUPABASE_SERVICE_ROLE_KEY`), que se salta toda la seguridad de Supabase (RLS incluida). Reglas:
  *   · la llave solo vive en Coolify (variable de entorno), nunca en el panel ni en git;
  *   · este módulo solo lo llaman las rutas de Equipo, DESPUÉS de verificarJwtOperador + soloAdmin;
  *   · la llave nunca se escribe en logs ni en mensajes de error (los errores de Supabase se resumen a un código);
@@ -41,10 +42,17 @@ export class SupabaseAdminNoConfigurado extends Error {
   }
 }
 
-const baseUrl = () => (env.SUPABASE_URL ?? URL_POR_DEFECTO).replace(/\/+$/, '')
+export const urlSupabase = () => (env.SUPABASE_URL ?? URL_POR_DEFECTO).replace(/\/+$/, '')
 const llave = () => (env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim()
 
 export const supabaseAdminConfigurado = (): boolean => llave() !== ''
+
+/** Cabeceras con la llave de servicio (sin Content-Type). Lanza SupabaseAdminNoConfigurado si falta. */
+export function cabecerasDeServicio(): Record<string, string> {
+  const k = llave()
+  if (!k) throw new SupabaseAdminNoConfigurado()
+  return { apikey: k, ...(k.startsWith('eyJ') ? { Authorization: `Bearer ${k}` } : {}) }
+}
 
 function cabeceras(): Record<string, string> {
   const k = llave()
@@ -61,7 +69,7 @@ function cabeceras(): Record<string, string> {
 async function llamar(metodo: string, ruta: string, cuerpo?: unknown): Promise<unknown> {
   let respuesta: Response
   try {
-    respuesta = await fetch(`${baseUrl()}${ruta}`, {
+    respuesta = await fetch(`${urlSupabase()}${ruta}`, {
       method: metodo,
       headers: cabeceras(),
       ...(cuerpo === undefined ? {} : { body: JSON.stringify(cuerpo) }),

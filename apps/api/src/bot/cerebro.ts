@@ -341,6 +341,16 @@ export interface TurnoHistorial {
   rol: 'cliente' | 'bot' | 'operador'
   texto: string
   en: string
+  /** Tipo de mensaje de WhatsApp del cliente cuando no es texto (audio, location…). Lo usa el panel para dibujarlo. */
+  tipo?: string
+  /** Archivo del cliente guardado en Storage (ver services/mediaEntrante.ts). */
+  media?: unknown
+  ubicacion?: unknown
+  contactos?: unknown
+  /** wamid del mensaje en WhatsApp. */
+  wamid?: string
+  /** Una reacción no abre la ventana de 24 h (ver ventanaWhatsApp.ts del dominio). */
+  noAbreVentana?: boolean
   /** Quién del equipo escribió (solo en mensajes del operador enviados desde el panel). */
   autor?: string
   /** Mensaje fijo sin IA (la bienvenida automática del bot apagado): no lo escribió el modelo ni una persona. */
@@ -928,7 +938,9 @@ export async function procesarMensajeEntrante(
   client: pg.PoolClient,
   tenantId: string,
   conversacionId: string,
-  mensajeTexto: string
+  mensajeTexto: string,
+  /** Datos extra para la entrada del cliente en el historial (ubicación, contactos, wamid…): el modelo no los ve. */
+  extraEntradaCliente: Partial<TurnoHistorial> = {}
 ): Promise<ResultadoTurno | null> {
   const { rows } = await client.query(
     `select estado, historial, sede_id, canal, contexto, pausada_por_echo, ultimo_mensaje_humano_en, whatsapp_phone_number_id
@@ -972,7 +984,7 @@ export async function procesarMensajeEntrante(
   const estadoNormalizado: EstadoConversacion = estadoActual === 'cerrada' ? 'activa' : estadoActual
 
   const ahora = new Date().toISOString()
-  const entradaCliente: TurnoHistorial = { rol: 'cliente', texto: mensajeTexto, en: ahora }
+  const entradaCliente: TurnoHistorial = { ...extraEntradaCliente, rol: 'cliente', texto: mensajeTexto, en: ahora }
 
   if (estadoNormalizado === 'escalada' || estadoNormalizado === 'atendida_por_operador') {
     await client.query(

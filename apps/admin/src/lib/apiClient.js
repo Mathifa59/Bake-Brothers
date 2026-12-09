@@ -75,6 +75,15 @@ export async function responderConversacion(conversacionId, texto) {
 }
 
 /**
+ * URL firmada (vence en 5 min) de un archivo que mandó el cliente. Con `descargar`, el navegador lo baja con su nombre.
+ * Devuelve { url, tipo, mimeType, nombreArchivo, tamanoBytes }. Lanza un Error con .codigo/.detalle si falla.
+ */
+export const urlDeArchivoDeConversacion = (conversacionId, mediaId, descargar = false) =>
+  llamarApi(
+    `/api/dashboard/conversaciones/${encodeURIComponent(conversacionId)}/media/${encodeURIComponent(mediaId)}${descargar ? '?descargar=1' : ''}`
+  )
+
+/**
  * Plantillas aprobadas de Meta que se pueden mandar a esa conversación (se leen de Meta en el momento).
  * Devuelve { plantillas, noSoportadas, ventanaAbierta }. Lanza un Error con .codigo/.detalle si falla.
  */

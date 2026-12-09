@@ -153,15 +153,17 @@ describe.skipIf(!hayBaseDeDatosReal)('bot apagado: la atiende una persona', () =
     expect(c.contexto.campana).toBe('tt-halloween')
   })
 
-  it('apagado: una imagen (captura de pago) no se descarga ni se lee con el modelo: la ve una persona', async () => {
+  it('apagado: una imagen (captura de pago) no se lee con el modelo: queda anotada (con su archivo) para una persona', async () => {
     mockConfig.mockResolvedValue(APAGADO)
     await enviar(imagen('wamid.APAGADO_4', TELEFONOS[3], 'aquí mi pago'))
     const c = await conversacion(TELEFONOS[3])
     expect(c.estado).toBe('escalada')
-    expect(c.historial[0].texto).toBe('[Imagen recibida] · aquí mi pago')
+    expect(c.historial[0].texto).toBe('📷 Foto · aquí mi pago')
     expect(c.contexto.ultimoError).toBeUndefined()
     expect(mockCreate).not.toHaveBeenCalled()
-    expect(mockFetch).not.toHaveBeenCalled() // ni siquiera se pide la imagen a Meta
+    // El archivo sí se intenta guardar (la URL de Meta vence): solo pedidos a Meta/Storage, nunca un envío al cliente.
+    expect(llamadasAMeta().filter(([url]) => String(url).endsWith('/messages'))).toHaveLength(0)
+    expect(c.historial[0].media).toMatchObject({ tipo: 'image' })
   })
 
   it('apagado + bienvenida: manda el texto fijo UNA vez y lo anota como automático; el siguiente mensaje no repite', async () => {

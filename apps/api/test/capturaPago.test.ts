@@ -48,20 +48,32 @@ function payloadImagen(opciones: { tipo?: string; caption?: string; mime?: strin
 describe('parsearMensajesWhatsApp — imágenes', () => {
   it('una imagen se entrega con su mediaId y tipo, y el pie de foto como texto', () => {
     expect(parsearMensajesWhatsApp(payloadImagen({ caption: 'ya pagué' }))).toEqual([
-      { mensajeId: 'wamid.IMG1', telefono: '999000501', texto: 'ya pagué', phoneNumberId: 'PHONE1', imagen: { mediaId: 'MEDIA123', mimeType: 'image/jpeg' } },
+      {
+        mensajeId: 'wamid.IMG1',
+        telefono: '999000501',
+        texto: 'ya pagué',
+        phoneNumberId: 'PHONE1',
+        tipo: 'image',
+        tipoOriginal: 'image',
+        media: { tipo: 'image', mediaId: 'MEDIA123', mimeType: 'image/jpeg' },
+        imagen: { mediaId: 'MEDIA123', mimeType: 'image/jpeg' },
+      },
     ])
   })
 
-  it('sin pie de foto el texto va vacío; audio y otros tipos se siguen ignorando', () => {
+  it('sin pie de foto el texto va vacío; un audio o un documento sin su objeto no se pierden: quedan «no soportado»', () => {
     expect(parsearMensajesWhatsApp(payloadImagen())[0].texto).toBe('')
-    expect(parsearMensajesWhatsApp(payloadImagen({ tipo: 'audio' }))).toEqual([])
-    expect(parsearMensajesWhatsApp(payloadImagen({ tipo: 'document' }))).toEqual([])
+    // (los payloads completos de cada tipo se prueban en parsearMultimedia.test.ts)
+    expect(parsearMensajesWhatsApp(payloadImagen({ tipo: 'audio' }))[0].tipo).toBe('no_soportado')
+    expect(parsearMensajesWhatsApp(payloadImagen({ tipo: 'document' }))[0].tipo).toBe('no_soportado')
   })
 
-  it('una imagen sin id no rompe nada', () => {
+  it('una imagen sin id no rompe nada: queda como mensaje no soportado (nunca se descarta)', () => {
     const p = payloadImagen() as { entry: { changes: { value: { messages: { image: Record<string, unknown> }[] } }[] }[] }
     delete p.entry[0].changes[0].value.messages[0].image.id
-    expect(parsearMensajesWhatsApp(p)).toEqual([])
+    const [m] = parsearMensajesWhatsApp(p)
+    expect(m.tipo).toBe('no_soportado')
+    expect(m.imagen).toBeUndefined()
   })
 })
 

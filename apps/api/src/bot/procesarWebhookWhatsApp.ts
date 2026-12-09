@@ -10,7 +10,12 @@ import { leerConfiguracionBot } from '../repositories/configuracionBotRepo.js'
 import { atenderMensajeSinBot } from './atencionSinBot.js'
 import { avisarMensajeEntrante } from './avisarMensajeEntrante.js'
 import { avisarAlEquipo } from '../services/avisos.js'
-import type { MensajeWhatsAppEntrante } from './parsearMensajesWhatsApp.js'
+import { textoVisibleDeMensaje, type MensajeWhatsAppEntrante } from './parsearMensajesWhatsApp.js'
+import { extraDeEntrada, guardarMediaEntrante, type MediaGuardada } from '../services/mediaEntrante.js'
+import { anotarMensajeParaPersona, MOTIVO_PARA_PERSONA, RESPUESTA_PARA_PERSONA } from './mensajesParaPersona.js'
+
+/** Tipos que el bot no puede leer: pasan a una persona aunque el bot esté encendido. */
+const TIPOS_PARA_PERSONA = new Set(['audio', 'document', 'video', 'no_soportado'])
 
 /**
  * Red de seguridad: fuerza `escalada` y deja un motivo real e inspeccionable
@@ -79,6 +84,25 @@ export async function procesarMensajeWhatsAppEnBackground(
     logger.warn({ err, conversacionId }, 'No se pudo enlazar la conversación con su cliente (se reintenta con el próximo mensaje)')
   }
 
+  // Un archivo (foto, audio, documento, video, sticker) se descarga YA y se guarda en Storage: la URL de Meta vence en
+  // minutos. Nunca lanza; si falla, el mensaje igual se anota con el archivo marcado «no se pudo guardar».
+  let media: MediaGuardada | null = null
+  if (mensaje.media) media = await guardarMediaEntrante(logger, tenantId, conversacionId, mensaje)
+  const extra = extraDeEntrada(mensaje, media)
+  const textoVisible = textoVisibleDeMensaje(mensaje)
+
+  // Una reacción (👍 a un mensaje) solo queda anotada: no cambia el estado, no pasa al bot, no avisa.
+  if (mensaje.tipo === 'reaction') {
+    try {
+      await withTenantTx(tenantId, (client) =>
+        anotarMensajeParaPersona(client, conversacionId, { ...extra, texto: textoVisible }, { moverAlFrente: false })
+      )
+    } catch (err) {
+      logger.error({ err, mensajeId: mensaje.mensajeId, conversacionId }, 'No se pudo anotar una reacción de WhatsApp')
+    }
+    return
+  }
+
   // Interruptor del bot (configuracion_bot, lo cambia el admin desde el panel sin redeploy). Apagado: nada de Claude
   // ni de herramientas — el mensaje se anota y la conversación queda esperando a una persona (ver atencionSinBot.ts).
   // Si la lectura de la configuración falla, se trata como apagado: nunca se llama al modelo «por las dudas».
@@ -91,12 +115,12 @@ export async function procesarMensajeWhatsAppEnBackground(
   }
   if (!config.botActivo) {
     try {
-      const atendido = await atenderMensajeSinBot(logger, tenantId, conversacionId, mensaje, config)
+      const atendido = await atenderMensajeSinBot(logger, tenantId, conversacionId, mensaje, config, { textoVisible, extra })
       // Cada mensaje lo responde una persona: tiene que enterarse (campana + push). Va aparte y nunca lanza.
       if (atendido) {
         await avisarMensajeEntrante(logger, tenantId, conversacionId, {
           tipo: atendido.pasoAEsperando ? 'esperando_persona' : 'mensaje_nuevo',
-          texto: mensaje.imagen ? `[Imagen]${mensaje.texto.trim() ? ` ${mensaje.texto.trim()}` : ''}` : mensaje.texto,
+          texto: mensaje.tipo === 'text' ? mensaje.texto : textoVisible,
           telefono: mensaje.telefono,
         })
       }
@@ -110,7 +134,52 @@ export async function procesarMensajeWhatsAppEnBackground(
   // Una imagen (la captura de un pago) no pasa por el cerebro conversacional: la lee procesarCapturaPago.ts y
   // deja el pedido como "pago reportado" para que una persona lo confirme. El bot nunca da un pago por confirmado.
   if (mensaje.imagen) {
-    await procesarCapturaWhatsApp(logger, tenantId, conversacionId, mensaje)
+    const r = await procesarCapturaWhatsApp(logger, tenantId, conversacionId, mensaje, { extra, archivo: media?.archivo ?? null })
+    // Si la imagen quedó para una persona (no es un comprobante, o la conversación ya la tiene alguien), se avisa.
+    if (r && (r.estadoDespues === 'escalada' || r.estadoDespues === 'atendida_por_operador')) {
+      const recienDerivada = r.estadoAntes !== 'escalada' && r.estadoAntes !== 'atendida_por_operador'
+      await avisarMensajeEntrante(logger, tenantId, conversacionId, {
+        tipo: recienDerivada ? 'esperando_persona' : 'mensaje_nuevo',
+        texto: textoVisible,
+        telefono: mensaje.telefono,
+        motivo: recienDerivada ? 'El cliente mandó una imagen' : null,
+      })
+    }
+    return
+  }
+
+  // Audio, documento, video y tipos no soportados: el bot no los puede leer → pasan a una persona (con aviso), y si
+  // el bot llevaba la conversación el cliente recibe un aviso fijo. Un sticker solo se anota (no pide nada); si ya lo
+  // atiende una persona, se le avisa igual.
+  if (TIPOS_PARA_PERSONA.has(mensaje.tipo) || mensaje.tipo === 'sticker') {
+    const paraPersona = mensaje.tipo !== 'sticker'
+    try {
+      const r = await withTenantTx(tenantId, (client) =>
+        anotarMensajeParaPersona(client, conversacionId, { ...extra, texto: textoVisible }, {
+          escalarMotivo: paraPersona ? MOTIVO_PARA_PERSONA[mensaje.tipo] : null,
+          respuesta: paraPersona ? RESPUESTA_PARA_PERSONA[mensaje.tipo] : null,
+        })
+      )
+      if (!r) return
+      if (r.respuesta) {
+        await enviarMensajeMeta('whatsapp', mensaje.phoneNumberId, mensaje.telefono, r.respuesta).catch((err) => {
+          logger.warn({ err, conversacionId }, 'No se pudo enviar el aviso fijo al cliente (la conversación igual quedó para una persona)')
+        })
+      }
+      const conPersona = r.estadoDespues === 'escalada' || r.estadoDespues === 'atendida_por_operador'
+      if (conPersona) {
+        await avisarMensajeEntrante(logger, tenantId, conversacionId, {
+          tipo: r.pasoAEsperando ? 'esperando_persona' : 'mensaje_nuevo',
+          texto: textoVisible,
+          telefono: mensaje.telefono,
+          motivo: r.pasoAEsperando ? MOTIVO_PARA_PERSONA[mensaje.tipo] : null,
+        })
+      }
+    } catch (err) {
+      logger.error({ err, mensajeId: mensaje.mensajeId, conversacionId }, 'No se pudo anotar un mensaje multimedia de WhatsApp — forzando escalada')
+      await forzarEscaladaDeSeguridad(pool, conversacionId, `No se pudo anotar un ${mensaje.tipo}: ${err instanceof Error ? err.message : String(err)}`).catch(() => {})
+      await avisarMensajeEntrante(logger, tenantId, conversacionId, { tipo: 'esperando_persona', texto: textoVisible, telefono: mensaje.telefono, motivo: 'No se pudo anotar el mensaje' })
+    }
     return
   }
 
@@ -134,7 +203,7 @@ export async function procesarMensajeWhatsAppEnBackground(
 
   try {
     const resultado = await withTenantTx(tenantId, (client) =>
-      procesarMensajeEntrante(client, tenantId, conversacionId, texto)
+      procesarMensajeEntrante(client, tenantId, conversacionId, texto, extra)
     )
     // null = la conversación ya estaba escalada/atendida por un operador —
     // procesarMensajeEntrante no generó ninguna respuesta del bot que mandar.

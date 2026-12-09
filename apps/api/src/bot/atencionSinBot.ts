@@ -54,7 +54,9 @@ export async function registrarMensajeSinBot(
   conversacionId: string,
   texto: string,
   config: Pick<ConfiguracionBot, 'bienvenidaActiva' | 'mensajeBienvenida'>,
-  ahora: Date = new Date()
+  ahora: Date = new Date(),
+  /** Datos extra de la entrada (archivo, ubicación, contactos, wamid…). */
+  extra: Record<string, unknown> = {}
 ): Promise<ResultadoSinBot | null> {
   const { rows } = await client.query(
     `select estado, historial, sede_id from conversaciones where id = $1 and tenant_id = $2 for update`,
@@ -65,7 +67,7 @@ export async function registrarMensajeSinBot(
 
   const estadoPrevio = fila.estado as ResultadoSinBot['estadoPrevio']
   const sinAtender = estadoPrevio === 'activa' || estadoPrevio === 'cerrada'
-  const entrada = { rol: 'cliente', texto, en: ahora.toISOString() }
+  const entrada = { ...extra, rol: 'cliente', texto, en: ahora.toISOString() }
 
   // Una conversación cerrada que vuelve a escribir se reabre primero (cerrada → activa) y luego pasa a esperar
   // (activa → escalada): son las transiciones que permite la máquina de estados (y el trigger de la base).
@@ -97,15 +99,17 @@ export async function registrarMensajeSinBot(
 }
 
 /**
- * Procesa UN mensaje de WhatsApp con el bot apagado (texto o imagen). Nunca llama a Claude (ni descarga la imagen:
- * una persona la ve en la conversación de WhatsApp). Devuelve lo que pasó para que el caller avise al equipo.
+ * Procesa UN mensaje de WhatsApp con el bot apagado (de cualquier tipo). Nunca llama a Claude: el archivo (si lo hay)
+ * ya se guardó antes y una persona lo ve en la conversación del panel. Devuelve lo que pasó para que el caller avise al equipo.
  */
 export async function atenderMensajeSinBot(
   logger: FastifyBaseLogger,
   tenantId: string,
   conversacionId: string,
   mensaje: MensajeWhatsAppEntrante,
-  config: ConfiguracionBot
+  config: ConfiguracionBot,
+  /** Texto legible del mensaje (p. ej. «🎤 Audio») y los datos extra de la entrada (ver services/mediaEntrante.ts). */
+  opciones: { textoVisible?: string; extra?: Record<string, unknown> } = {}
 ): Promise<ResultadoSinBot | null> {
   // La referencia de campaña «(ref: …)» que agrega la landing se guarda aparte y no se muestra al equipo.
   const { texto: sinReferencia, referencia } = extraerReferencia(mensaje.texto)
@@ -118,12 +122,11 @@ export async function atenderMensajeSinBot(
       .catch((err) => logger.warn({ err, conversacionId }, 'No se pudo guardar la referencia de campaña de la conversación'))
   }
 
-  const textoVisible = mensaje.imagen
-    ? `[Imagen recibida]${sinReferencia.trim() ? ` · ${sinReferencia.trim()}` : ''}`
-    : sinReferencia
+  // Solo en un mensaje de texto se saca la referencia; en los demás, el texto visible ya viene armado.
+  const textoVisible = mensaje.tipo === 'text' || opciones.textoVisible === undefined ? sinReferencia : opciones.textoVisible
 
   const resultado = await withTenantTx(tenantId, (client) =>
-    registrarMensajeSinBot(client, tenantId, conversacionId, textoVisible, config)
+    registrarMensajeSinBot(client, tenantId, conversacionId, textoVisible, config, new Date(), opciones.extra ?? {})
   )
   if (!resultado) return null
 

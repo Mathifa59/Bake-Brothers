@@ -1,6 +1,6 @@
 /**
  * Ventana de atención de 24 horas de WhatsApp: se puede escribir texto libre solo hasta 24 h después del
- * ÚLTIMO mensaje del cliente. Pasado ese tiempo solo se pueden enviar plantillas aprobadas por Meta.
+ * ÚLTIMO mensaje del cliente, sea del tipo que sea (texto, foto, audio, documento, ubicación, sticker…). Pasado ese tiempo solo se pueden enviar plantillas aprobadas por Meta.
  * Lógica pura: recibe el historial de la conversación y la hora actual.
  */
 export const HORAS_VENTANA_WHATSAPP = 24
@@ -8,6 +8,8 @@ export const HORAS_VENTANA_WHATSAPP = 24
 export interface MensajeConHora {
   rol: string
   en?: string | null
+  /** Una reacción del cliente (👍 a un mensaje) no cuenta: no está claro que Meta la tome como mensaje que abre la ventana. */
+  noAbreVentana?: boolean
 }
 
 export interface EstadoVentana {
@@ -23,7 +25,7 @@ export interface EstadoVentana {
 export function ultimoMensajeDelCliente(historial: MensajeConHora[]): Date | null {
   let ultimo: Date | null = null
   for (const m of historial) {
-    if (m.rol !== 'cliente' || !m.en) continue
+    if (m.rol !== 'cliente' || !m.en || m.noAbreVentana) continue
     const t = new Date(m.en)
     if (!Number.isNaN(t.getTime()) && (!ultimo || t > ultimo)) ultimo = t
   }

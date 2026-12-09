@@ -4,6 +4,7 @@ import { withTenantTx } from '../db.js'
 import { exigirAdmin, exigirPerfil, verificarJwtOperador } from '../auth/verificarJwtOperador.js'
 import { responderConversacion } from '../services/responderConversacion.js'
 import { enviarPlantillaConversacion, plantillasDeConversacion } from '../services/plantillasConversacion.js'
+import { urlDeMediaDeConversacion } from '../services/mediaConversacion.js'
 import { asignarSedeDeConversacion, gestionarConversacion, type AccionConversacion } from '../services/gestionarConversacion.js'
 
 const ERROR_A_CODIGO_HTTP: Record<string, number> = {
@@ -26,6 +27,11 @@ const ERROR_A_CODIGO_HTTP: Record<string, number> = {
   FALTAN_VARIABLES: 422,
   // Hay que tomar la conversación antes de escribirle.
   CONVERSACION_NO_TOMADA: 409,
+  ARCHIVO_NO_ENCONTRADO: 404,
+  // El archivo llegó pero no se guardó (muy grande o falló la descarga).
+  ARCHIVO_NO_GUARDADO: 410,
+  STORAGE_NO_CONFIGURADO: 503,
+  STORAGE_NO_DISPONIBLE: 502,
 }
 
 const responderConversacionSchema = z.object({
@@ -64,6 +70,19 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
       return reply.code(200).send(resultado)
     }
   )
+
+  // Archivo que mandó el cliente (foto, audio, documento, video, sticker): URL firmada de corta duración. El bucket es
+  // privado; el panel nunca lo lee directo. `?descargar=1` hace que el navegador lo baje con su nombre.
+  app.get('/api/dashboard/conversaciones/:id/media/:mediaId', { preHandler: atiendeConversaciones }, async (req, reply) => {
+    const { id, mediaId } = z.object({ id: z.string().uuid(), mediaId: z.string().uuid() }).parse(req.params)
+    const { descargar } = z.object({ descargar: z.enum(['0', '1']).optional() }).parse(req.query ?? {})
+    const operador = req.operador!
+    const resultado = await withTenantTx(req.tenantId, (client) =>
+      urlDeMediaDeConversacion(client, req.tenantId, operador, id, mediaId, descargar === '1')
+    )
+    if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 502).send(resultado)
+    return reply.code(200).header('Cache-Control', 'no-store').send(resultado)
+  })
 
   // Plantillas aprobadas de Meta: se leen de Meta (no se escriben a mano) y sirven para escribirle a un cliente cuya
   // ventana de 24 horas ya cerró. El envío valida contra la lista real de Meta.
