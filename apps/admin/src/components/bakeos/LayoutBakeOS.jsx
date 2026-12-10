@@ -68,11 +68,11 @@ function MenuSecciones() {
   )
 }
 
-function Encabezado() {
+function Encabezado({ anchoCompleto }) {
   const { logout, perfil } = useAuth()
   const { sinVer } = useAvisos()
   return (
-    <header className="mx-auto flex max-w-5xl items-center justify-between px-4 pt-3">
+    <header className={`mx-auto flex items-center justify-between px-4 pt-3 ${anchoCompleto ? 'max-w-none lg:px-6' : 'max-w-5xl'}`}>
       <Link to={rutaInicial(perfil?.perfiles)} className="flex items-center gap-2.5" aria-label="Bake OS — inicio">
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-tinta text-[13px] font-bold text-white">B</span>
         <span className="text-sm font-semibold">Bake OS</span>
@@ -109,14 +109,16 @@ export default function LayoutBakeOS({ children }) {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
+  // Conversaciones usa todo el ancho de la pantalla (lista + chat lado a lado en escritorio).
+  const anchoCompleto = pathname.startsWith('/conversaciones')
 
   return (
     <AlertasProvider>
       <AvisosProvider>
-        <div className="min-h-screen pb-16">
+        <div className={`min-h-screen ${anchoCompleto ? 'pb-4' : 'pb-16'}`}>
           <MenuSecciones />
-          <Encabezado />
-          <main className="mx-auto max-w-5xl px-4">{children}</main>
+          <Encabezado anchoCompleto={anchoCompleto} />
+          <main className={`mx-auto px-4 ${anchoCompleto ? 'max-w-none lg:px-6' : 'max-w-5xl'}`}>{children}</main>
         </div>
       </AvisosProvider>
     </AlertasProvider>

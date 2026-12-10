@@ -130,21 +130,43 @@ function VisorImagen({ url, onCerrar, onDescargar }) {
   )
 }
 
+/** Medida de la foto en el chat: máximo 260 px de ancho y 320 px de alto, con su proporción real (sin espacio al costado). */
+const FOTO_ANCHO_MAX = 260
+const FOTO_ALTO_MAX = 320
+function medidaFoto(natural) {
+  if (!natural?.ancho || !natural?.alto) return { width: 220, height: 220 }
+  const escala = Math.min(1, FOTO_ANCHO_MAX / natural.ancho, FOTO_ALTO_MAX / natural.alto)
+  return { width: Math.round(natural.ancho * escala), height: Math.round(natural.alto * escala) }
+}
+
 function Foto({ conversacionId, media, esSticker }) {
   const { url, error, vencido, cargando, pedir } = useUrlArchivo(conversacionId, media)
-  if (vencido) return <ArchivoNoDisponible media={{ ...media, estado: 'vencido' }} />
   const [abierta, setAbierta] = useState(false)
+  const [natural, setNatural] = useState(null)
+  if (vencido) return <ArchivoNoDisponible media={{ ...media, estado: 'vencido' }} />
   if (error) return <ErrorCarga error={error} onReintentar={pedir} />
   if (!url || cargando) return <Cargando alto={esSticker ? 'h-28' : 'h-40'} />
   if (esSticker) {
     return <img src={url} alt="Sticker" className="h-28 w-28 object-contain" onError={pedir} />
   }
+  const medida = medidaFoto(natural)
   return (
     <>
-      <button onClick={() => setAbierta(true)} className="group relative block overflow-hidden rounded-xl" aria-label="Ver la foto en grande">
-        <img src={url} alt="Foto que mandó el cliente" className="max-h-72 w-auto max-w-full rounded-xl object-cover" onError={pedir} />
-        <span className="absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white opacity-90 group-hover:opacity-100">
-          <Maximize2 size={15} />
+      <button
+        onClick={() => setAbierta(true)}
+        style={{ width: medida.width, aspectRatio: `${medida.width} / ${medida.height}` }}
+        className="group relative block max-w-full overflow-hidden rounded-xl bg-borde/50"
+        aria-label="Ver la foto en grande"
+      >
+        <img
+          src={url}
+          alt="Foto que mandó el cliente"
+          onLoad={(e) => setNatural({ ancho: e.currentTarget.naturalWidth, alto: e.currentTarget.naturalHeight })}
+          className="h-full w-full object-cover"
+          onError={pedir}
+        />
+        <span className="absolute bottom-1.5 right-1.5 grid h-7 w-7 place-items-center rounded-full bg-black/45 text-white opacity-80 group-hover:opacity-100">
+          <Maximize2 size={13} />
         </span>
       </button>
       {abierta && (
@@ -162,9 +184,9 @@ function Reproductor({ conversacionId, media, video }) {
   return (
     <div className="flex w-full flex-col gap-1">
       {video ? (
-        <video src={url} controls playsInline preload="metadata" className="max-h-72 w-full rounded-xl bg-black" onError={pedir} />
+        <video src={url} controls playsInline preload="metadata" className="max-h-80 w-[260px] max-w-full rounded-xl bg-black" onError={pedir} />
       ) : (
-        <audio src={url} controls preload="metadata" className="w-full min-w-[220px] max-w-[300px]" onError={pedir} />
+        <audio src={url} controls preload="metadata" className="w-full min-w-0" onError={pedir} />
       )}
       <button
         onClick={() => abrirArchivo(conversacionId, media.id, true)}

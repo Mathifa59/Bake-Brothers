@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useConversaciones, useRespuestasRapidas } from '../hooks/useConversaciones'
@@ -9,6 +9,29 @@ import { AvisoBotApagado } from '../components/bakeos/InterruptorBot'
 import ListaConversaciones from '../components/conversaciones/ListaConversaciones'
 import ChatConversacion from '../components/conversaciones/ChatConversacion'
 import { FILTROS_BANDEJA, clienteDe, nombreDeConversacion, ordenarBandeja, telefonoDeConversacion } from '../utils/conversaciones'
+
+/** En escritorio, lista y chat ocupan lo que queda de la ventana (cada uno se desplaza por dentro). */
+function useAltoEscritorio(ref, listo) {
+  const [alto, setAlto] = useState(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return undefined
+    const mq = window.matchMedia?.('(min-width: 1024px)')
+    const medir = () => {
+      if (!mq?.matches) return setAlto(null)
+      const arriba = el.getBoundingClientRect().top + window.scrollY
+      setAlto(Math.max(520, Math.floor(window.innerHeight - arriba - 36)))
+    }
+    medir()
+    window.addEventListener('resize', medir)
+    mq?.addEventListener('change', medir)
+    return () => {
+      window.removeEventListener('resize', medir)
+      mq?.removeEventListener('change', medir)
+    }
+  }, [ref, listo])
+  return alto
+}
 
 /**
  * Bandeja de Conversaciones, pensada primero para el celular: en pantalla chica la lista y el chat son vistas
@@ -75,6 +98,9 @@ export default function Conversaciones() {
     if (seleccionadoId && bandeja.conversaciones && !seleccionada) setSeleccionadoId(null)
   }, [bandeja.conversaciones, seleccionadoId, seleccionada])
 
+  const rejilla = useRef(null)
+  const alto = useAltoEscritorio(rejilla, !!bandeja.conversaciones)
+
   if (bandeja.error) return <ErrorCarga mensaje={`No se pudieron cargar las conversaciones: ${bandeja.error}`} />
 
   return (
@@ -83,12 +109,12 @@ export default function Conversaciones() {
         <Portada titulo="Conversaciones" subtitulo="Chats con clientes: lo que espera a una persona, primero" accion={false} />
         <AvisoBotApagado />
       </div>
-      <div className="py-4">
+      <div className="py-3 lg:py-4">
         {!bandeja.conversaciones ? (
           <Cargando texto="Cargando conversaciones…" />
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[340px_1fr]">
-            <div className={seleccionada ? 'hidden lg:block' : 'block'}>
+          <div ref={rejilla} style={alto ? { height: alto } : undefined} className="lg:grid lg:grid-cols-[minmax(300px,380px)_1fr] lg:gap-4">
+            <div className={`${seleccionada ? 'hidden lg:flex' : 'flex'} min-h-0 flex-col lg:overflow-y-auto lg:pr-1`}>
               <ListaConversaciones
                 conversaciones={visibles}
                 todas={todas}
@@ -106,11 +132,11 @@ export default function Conversaciones() {
               />
             </div>
 
-            <div className={seleccionada ? 'block' : 'hidden lg:block'}>
+            <div className={`${seleccionada ? 'block' : 'hidden lg:block'} min-h-0 lg:h-full`}>
               {!seleccionada ? (
-                <p className="rounded-2xl border border-borde bg-hueso p-6 text-center text-sm text-gris">
+                <div className="grid h-full place-items-center rounded-2xl border border-borde bg-hueso p-6 text-center text-sm text-gris">
                   Elige una conversación para ver el historial y responder.
-                </p>
+                </div>
               ) : (
                 <ChatConversacion
                   conversacion={seleccionada}
