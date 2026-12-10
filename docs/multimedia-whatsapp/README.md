@@ -93,3 +93,13 @@ Los límites salen de `SUPABASE_PLAN`, `SUPABASE_LIMITE_STORAGE_MB` y `SUPABASE_
 
 Pruebas: `apps/api/test/envioEstadosWhatsApp.test.ts` (14) y dominio `entregaWhatsApp` (4) y `almacenamiento` (3).
 Capturas a 375 px (datos de ejemplo) en `bloque2/`.
+
+## Limpieza automática a los 60 días (migración 0061)
+
+Cada 6 horas la API borra del bucket `whatsapp-media` los archivos guardados hace más de `MEDIA_DIAS_RETENCION` días
+(60 por defecto, nunca menos de 7), tanto los que mandó el cliente como los que envió el equipo, en tandas de 100.
+La fila de `mensajes_media` no se borra: pasa a `vencido` (sin ruta, con `vencido_en`) y la entrada del historial
+queda marcada, así el chat dice «Archivo borrado por antigüedad (se guardan 60 días)». Orden seguro: primero se
+borra en Storage y después se marca; si Storage falla no se marca nada y se reintenta en la vuelta siguiente. Se
+apaga con `MEDIA_LIMPIEZA_AUTOMATICA=false`. Pedir la URL de un archivo vencido devuelve 410 `ARCHIVO_VENCIDO`.
+Pruebas: `apps/api/test/limpiezaMedia.test.ts` (4). La Fase 1 (flujo de caja) pasa a las migraciones 0062–0064.

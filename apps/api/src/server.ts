@@ -3,6 +3,7 @@ import { env } from './env.js'
 import { resolverModelo } from './bot/modelos.js'
 import { avisosDeArranque } from './avisosDeArranque.js'
 import { actualizacionAutomaticaActiva, iniciarActualizacionAutomatica } from './mifact/actualizacionAutomatica.js'
+import { diasDeRetencion, iniciarLimpiezaMedia, limpiezaMediaActiva } from './storage/limpiezaMedia.js'
 
 const app = await buildApp()
 
@@ -20,6 +21,11 @@ try {
   // Boletas «En proceso» de días anteriores: se consultan solas a Mifact (se apaga con MIFACT_ACTUALIZACION_AUTOMATICA=false).
   if (actualizacionAutomaticaActiva(process.env)) iniciarActualizacionAutomatica(env.DEFAULT_TENANT_SLUG, app.log)
   else app.log.info('Actualización automática de comprobantes apagada (MIFACT_ACTUALIZACION_AUTOMATICA=false)')
+  // Archivos de WhatsApp de más de 60 días: se borran del bucket (se apaga con MEDIA_LIMPIEZA_AUTOMATICA=false).
+  if (limpiezaMediaActiva(process.env)) {
+    iniciarLimpiezaMedia(env.DEFAULT_TENANT_SLUG, app.log)
+    app.log.info({ dias: diasDeRetencion(process.env) }, 'Limpieza de archivos de WhatsApp activa')
+  } else app.log.info('Limpieza de archivos de WhatsApp apagada (MEDIA_LIMPIEZA_AUTOMATICA=false)')
 } catch (err) {
   app.log.error(err)
   process.exit(1)

@@ -34,6 +34,9 @@ export async function urlDeMediaDeConversacion(
   )
   const fila = rows[0]
   if (!fila) return { ok: false, error: 'ARCHIVO_NO_ENCONTRADO' }
+  if (fila.estado === 'vencido') {
+    return { ok: false, error: 'ARCHIVO_VENCIDO', detalle: 'Este archivo se borró por antigüedad (se guardan 60 días). Si lo necesitas, pídeselo al cliente de nuevo.' }
+  }
   if (fila.estado === 'muy_grande') {
     return { ok: false, error: 'ARCHIVO_NO_GUARDADO', detalle: 'El archivo pasa el límite de 25 MB y no se guardó. Pídeselo al cliente por otro medio.' }
   }

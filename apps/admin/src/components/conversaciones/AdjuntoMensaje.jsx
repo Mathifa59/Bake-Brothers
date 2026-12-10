@@ -31,7 +31,7 @@ function useUrlArchivo(conversacionId, media) {
       setEstado({ url: r.url, error: null, cargando: false })
       return r.url
     } catch (err) {
-      setEstado({ url: null, error: err.detalle || err.message, cargando: false })
+      setEstado({ url: null, error: err.detalle || err.message, vencido: err.codigo === 'ARCHIVO_VENCIDO', cargando: false })
       return null
     }
   }, [conversacionId, media?.id, guardado])
@@ -60,9 +60,11 @@ async function abrirArchivo(conversacionId, mediaId, descargar) {
 
 function ArchivoNoDisponible({ media }) {
   const texto =
-    media.estado === 'muy_grande'
-      ? `Archivo de ${tamanoLegible(media.tamanoBytes) || 'más de 25 MB'}: pasa el límite de 25 MB y no se guardó. Pídeselo al cliente por otro medio.`
-      : 'No se pudo guardar este archivo cuando llegó. Pídele al cliente que lo reenvíe.'
+    media.estado === 'vencido'
+      ? 'Archivo borrado por antigüedad (se guardan 60 días). Si lo necesitas, pídeselo al cliente de nuevo.'
+      : media.estado === 'muy_grande'
+        ? `Archivo de ${tamanoLegible(media.tamanoBytes) || 'más de 25 MB'}: pasa el límite de 25 MB y no se guardó. Pídeselo al cliente por otro medio.`
+        : 'No se pudo guardar este archivo cuando llegó. Pídele al cliente que lo reenvíe.'
   return (
     <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
       <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
@@ -129,7 +131,8 @@ function VisorImagen({ url, onCerrar, onDescargar }) {
 }
 
 function Foto({ conversacionId, media, esSticker }) {
-  const { url, error, cargando, pedir } = useUrlArchivo(conversacionId, media)
+  const { url, error, vencido, cargando, pedir } = useUrlArchivo(conversacionId, media)
+  if (vencido) return <ArchivoNoDisponible media={{ ...media, estado: 'vencido' }} />
   const [abierta, setAbierta] = useState(false)
   if (error) return <ErrorCarga error={error} onReintentar={pedir} />
   if (!url || cargando) return <Cargando alto={esSticker ? 'h-28' : 'h-40'} />
@@ -152,7 +155,8 @@ function Foto({ conversacionId, media, esSticker }) {
 }
 
 function Reproductor({ conversacionId, media, video }) {
-  const { url, error, cargando, pedir } = useUrlArchivo(conversacionId, media)
+  const { url, error, vencido, cargando, pedir } = useUrlArchivo(conversacionId, media)
+  if (vencido) return <ArchivoNoDisponible media={{ ...media, estado: 'vencido' }} />
   if (error) return <ErrorCarga error={error} onReintentar={pedir} />
   if (!url || cargando) return <Cargando alto={video ? 'h-40' : 'h-12'} />
   return (

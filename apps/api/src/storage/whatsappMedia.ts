@@ -103,3 +103,27 @@ export function rutaDeArchivoWhatsApp(conversacionId: string, mensajeId: string,
   const id = mensajeId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120)
   return `${conversacionId}/${id}.${extensionDeArchivo(mimeType, nombreArchivo)}`
 }
+
+/**
+ * Borra varios archivos del bucket de una vez (`DELETE /storage/v1/object/{bucket}` con `prefixes`). Storage no
+ * falla por una ruta que ya no existe: borrar dos veces es inofensivo.
+ */
+export async function borrarArchivosWhatsApp(rutas: string[]): Promise<void> {
+  if (rutas.length === 0) return
+  const cabeceras = cabecerasDeServicio()
+  let res: Response
+  try {
+    res = await fetch(`${urlSupabase()}/storage/v1/object/${BUCKET_WHATSAPP_MEDIA}`, {
+      method: 'DELETE',
+      headers: { ...cabeceras, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefixes: rutas }),
+      signal: AbortSignal.timeout(TIEMPO_MAXIMO_MS),
+    })
+  } catch {
+    throw new ErrorStorage('No se pudo hablar con Supabase Storage')
+  }
+  if (!res.ok) {
+    const cuerpo = await res.text().catch(() => '')
+    throw new ErrorStorage(`Supabase Storage respondió ${res.status} al borrar archivos${cuerpo ? ` — ${cuerpo.slice(0, 200)}` : ''}`)
+  }
+}

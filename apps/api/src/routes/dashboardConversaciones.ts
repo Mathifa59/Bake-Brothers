@@ -32,6 +32,7 @@ const ERROR_A_CODIGO_HTTP: Record<string, number> = {
   ARCHIVO_NO_ENCONTRADO: 404,
   // El archivo llegó pero no se guardó (muy grande o falló la descarga).
   ARCHIVO_NO_GUARDADO: 410,
+  ARCHIVO_VENCIDO: 410,
   STORAGE_NO_CONFIGURADO: 503,
   STORAGE_NO_DISPONIBLE: 502,
   // Enviar un archivo: tipo, tamaño o contenido no válidos.
