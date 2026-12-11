@@ -7,6 +7,7 @@
  * resuelto. Queda registro de quién, cuándo y cuánto en `porcionados`; Administración puede revertirlo.
  */
 import type pg from 'pg'
+import { asegurarFilaConConteo, registrarMovimientoStock } from './movimientosStock.js'
 import { planearPorcionado, planearReversion } from '@bakebrothers/domain'
 import { pool } from '../db.js'
 
@@ -87,17 +88,6 @@ export async function porcionar(usuarioId: string, datos: { sedeId: string; regl
     const plan = planearPorcionado({ enteras: datos.enteras, rendimiento: Number(regla.porciones), entero: aSku(entero), porcion: aSku(porcion) })
     if (!plan.ok) throw new ErrorPorcionado(409, plan.error, plan.detalle)
 
-    await db.query(`update stock set cantidad = $2, actualizado_en = now() where id = $1`, [entero!.id, plan.enterasQuedan])
-    if (porcion) {
-      // Con porciones de nuevo en la vitrina, el producto vuelve a estar disponible aunque estuviera marcado agotado.
-      await db.query(`update stock set cantidad = $2, disponible = true, actualizado_en = now() where id = $1`, [porcion.id, plan.porcionesQuedan])
-    } else {
-      await db.query(
-        `insert into stock (sede_id, product_id, product_size_id, disponible, cantidad) values ($1, $2, $3, true, $4)`,
-        [datos.sedeId, regla.product_id, regla.size_porcion_id, plan.porcionesQuedan]
-      )
-    }
-
     const { rows } = await db.query(
       `insert into porcionados (sede_id, product_id, size_entero_id, size_porcion_id, producto_nombre, tamano_entero, tamano_porcion,
                                 enteras, rendimiento, porciones_generadas, hecho_por)
@@ -115,6 +105,21 @@ export async function porcionar(usuarioId: string, datos: { sedeId: string; regl
         plan.porcionesGeneradas,
         usuarioId,
       ]
+    )
+
+    // El stock se mueve con movimientos (0062): salen las enteras, entran las porciones, ambos ligados a este porcionado.
+    const ref = { referenciaTipo: 'porcionado' as const, referenciaId: rows[0].id as string, usuarioId }
+    await registrarMovimientoStock(db, {
+      sedeId: datos.sedeId, productId: regla.product_id, productSizeId: regla.size_entero_id, tipo: 'traslado_salida', cantidad: -datos.enteras, ...ref,
+    })
+    await asegurarFilaConConteo(db, datos.sedeId, regla.product_id, regla.size_porcion_id)
+    await registrarMovimientoStock(db, {
+      sedeId: datos.sedeId, productId: regla.product_id, productSizeId: regla.size_porcion_id, tipo: 'traslado_entrada', cantidad: plan.porcionesGeneradas, ...ref,
+    })
+    // Con porciones de nuevo en la vitrina, el producto vuelve a estar disponible aunque estuviera marcado agotado.
+    await db.query(
+      `update stock set disponible = true, actualizado_en = now() where sede_id = $1 and product_id = $2 and product_size_id = $3`,
+      [datos.sedeId, regla.product_id, regla.size_porcion_id]
     )
     return {
       id: rows[0].id,
@@ -145,8 +150,13 @@ export async function revertirPorcionado(
     const plan = planearReversion({ enteras: p.enteras, porcionesGeneradas: p.porciones_generadas, entero: aSku(entero), porcion: aSku(porcion) })
     if (!plan.ok) throw new ErrorPorcionado(409, plan.error, plan.detalle)
 
-    await db.query(`update stock set cantidad = $2, actualizado_en = now() where id = $1`, [entero!.id, plan.enterasQuedan])
-    await db.query(`update stock set cantidad = $2, actualizado_en = now() where id = $1`, [porcion!.id, plan.porcionesQuedan])
+    const ref = { referenciaTipo: 'porcionado' as const, referenciaId: id, usuarioId, motivo: 'reversión de porcionado' }
+    await registrarMovimientoStock(db, {
+      sedeId: p.sede_id, productId: p.product_id, productSizeId: p.size_entero_id, tipo: 'traslado_entrada', cantidad: Number(p.enteras), ...ref,
+    })
+    await registrarMovimientoStock(db, {
+      sedeId: p.sede_id, productId: p.product_id, productSizeId: p.size_porcion_id, tipo: 'traslado_salida', cantidad: -Number(p.porciones_generadas), ...ref,
+    })
     await db.query(`update porcionados set revertido_por = $2, revertido_en = now(), motivo_reversion = $3 where id = $1`, [id, usuarioId, motivo])
     return { id, enterasQuedan: plan.enterasQuedan, porcionesQuedan: plan.porcionesQuedan }
   })

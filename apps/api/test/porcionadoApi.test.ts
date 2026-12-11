@@ -251,6 +251,15 @@ describe.skipIf(!hayBaseDeDatosReal)('Porcionado de Stock', () => {
       expect(rows[0]).toMatchObject({ sede_id: sedeA, product_id: regla.productId, enteras: 2, rendimiento: regla.porciones, porciones_generadas: 2 * regla.porciones, hecho_por: usuarioId, revertido_en: null })
       expect(rows[0].producto_nombre).toBe('Carrot Cake')
       expect(new Date(rows[0].hecho_en).getTime()).toBeGreaterThan(Date.now() - 60_000)
+      // El stock se movió con movimientos de su tipo real (no «ajuste»), ligados a este porcionado.
+      const mov = await admin.query(
+        `select tipo, cantidad from stock_movimientos where referencia_tipo = 'porcionado' and referencia_id = $1 order by cantidad`,
+        [d.id]
+      )
+      expect(mov.rows).toEqual([
+        { tipo: 'traslado_salida', cantidad: -2 },
+        { tipo: 'traslado_entrada', cantidad: 2 * regla.porciones },
+      ])
     })
 
     it('si la fila de porciones no existe, se crea con lo porcionado y queda disponible', async () => {

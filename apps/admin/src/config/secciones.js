@@ -1,4 +1,5 @@
 import {
+  Plus,
   LayoutGrid,
   ShoppingBag,
   Factory,
@@ -30,6 +31,8 @@ export const SECCIONES_ACTIVAS = [
   // El contador rojo son las alertas activas (antes vivían en «Control Tower»; ahora son la tarjeta de arriba del Resumen).
   { ruta: '/resumen', etiqueta: 'Resumen', icono: LayoutGrid, conAlertas: true },
   { ruta: '/pedidos', etiqueta: 'Pedidos', icono: ShoppingBag },
+  // La venta tipo caja (Entrega B): Caja, Venta digital y Administración.
+  { ruta: '/nuevo-pedido', etiqueta: 'Nuevo pedido', icono: Plus },
   // Mayoristas, Rappi y encargos para el día siguiente (reemplaza el grupo de WhatsApp + Excel de la noche).
   { ruta: '/ordenes', etiqueta: 'Órdenes', icono: ClipboardList },
   { ruta: '/produccion', etiqueta: 'Producción', icono: Factory },

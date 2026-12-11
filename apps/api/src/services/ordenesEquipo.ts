@@ -79,6 +79,11 @@ export interface CrearOrdenMayoristaInput {
   empanadas: LineaEmpanadaMayorista[]
   postres: LineaPostreMayorista[]
   nota?: string | null
+  /** Total escrito a mano (mientras no haya precios de mayoristas). Sin total, la orden queda «por cotizar». */
+  total?: number | null
+  /** Si ya pagó: con qué (se registra el cobro por el total). Necesita el total. */
+  cobro?: { medio: 'yape' | 'plin' | 'transferencia' | 'tarjeta' | 'efectivo' } | null
+  usuarioId?: string | null
   /** Para probar el corte; por defecto, ahora. */
   ahora?: Date
 }
@@ -91,6 +96,9 @@ export async function crearOrdenMayorista(
   input: CrearOrdenMayoristaInput
 ): Promise<ResultadoOrdenEquipo> {
   if (input.empanadas.length === 0 && input.postres.length === 0) return { ok: false, error: 'SIN_ITEMS' }
+  const total = input.total != null ? Math.round(input.total * 100) / 100 : null
+  if (total !== null && !(total > 0)) return { ok: false, error: 'TOTAL_INVALIDO' }
+  if (input.cobro && total === null) return { ok: false, error: 'COBRO_SIN_TOTAL' }
   if (!esFechaISO(input.fechaEntregaISO)) return { ok: false, error: 'FECHA_INVALIDA' }
   const minutos = minutosDelDia(input.hora)
   if (minutos === null || minutos >= 24 * 60) return { ok: false, error: 'HORA_INVALIDA', detalle: { hora: input.hora } }
@@ -177,14 +185,14 @@ export async function crearOrdenMayorista(
   const numero = await siguienteNumeroDePedido(client, tenantId, tenantRows[0].codigo_prefijo)
   const corte = evaluarCorteOrden(input.ahora ?? new Date(), input.fechaEntregaISO)
 
-  await insertarPedido(
+  const orderId = await insertarPedido(
     client,
     tenantId,
     {
       numero,
       customerId,
       canal: 'mayorista',
-      estado: 'confirmed',
+      estado: input.cobro ? 'paid' : 'confirmed',
       tipoEntrega: 'delivery', // despacho en vehículo (hoja de empaque); la dirección es la del cliente, ya conocida
       sedeId: input.sedeId,
       direccion: null,
@@ -193,18 +201,27 @@ export async function crearOrdenMayorista(
       fechaEntrega: input.fechaEntregaISO,
       horario: hora,
       nota: input.nota ?? null,
-      metodoPago: METODO_PAGO_NEUTRO,
+      metodoPago: input.cobro?.medio ?? METODO_PAGO_NEUTRO,
       cuponCodigo: null,
-      subtotal: 0,
+      subtotal: total ?? 0,
       descuentoCupon: 0,
       delivery: 0,
-      total: 0,
+      total: total ?? 0,
       requiereConfirmarCombo: false,
-      totalPendiente: true,
+      totalPendiente: total === null,
       fueraDeCorte: corte.fueraDeCorte,
     },
     items
   )
+  if (input.cobro && total)
+    await client.query(`insert into cobros (tenant_id, order_id, medio, monto, creado_por)
+       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text))`, [
+      tenantId,
+      orderId,
+      input.cobro.medio,
+      total,
+      input.usuarioId ?? null,
+    ])
   return { ok: true, numero, corte, sedeId: input.sedeId }
 }
 

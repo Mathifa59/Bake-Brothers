@@ -373,11 +373,13 @@ export interface MetaProduccion {
   sede: string
   pagoPendiente: number
   sinAsignar: number
+  /** Si la hoja es de una sola área (Pastelería, Empanadería…), su nombre: va en el título. */
+  area?: string | null
 }
 
 function dibujarProduccion(doc: Doc, ancho: number, hoja: HojaProduccion, criticos: LineaCritica[], meta: MetaProduccion) {
   doc.y = M
-  titulo(doc, ancho, 'BAKE BROTHERS | RESUMEN DE PRODUCCIÓN DEL DÍA')
+  titulo(doc, ancho, meta.area ? `BAKE BROTHERS | PRODUCCIÓN DEL DÍA · ${meta.area.toUpperCase()}` : 'BAKE BROTHERS | RESUMEN DE PRODUCCIÓN DEL DÍA')
   franja(doc, ancho, fechaDeHoja(meta.fecha), { size: 8.5 })
   franja(doc, ancho, 'Empanadería madrugada + Cocina / Compras • Revisar primero PEDIDOS CON HORA CRÍTICA', { fondo: '#f3f3f3', color: GRIS, size: 7.5 })
 

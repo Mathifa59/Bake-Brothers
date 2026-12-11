@@ -12,6 +12,7 @@
  *   · Un producto sin precio interno NO se valora como 0 en silencio: sale contado como «línea sin precio».
  */
 import type pg from 'pg'
+import { registrarMovimientoStock } from './movimientosStock.js'
 import { pool } from '../db.js'
 
 export class ErrorUnidades extends Error {
@@ -162,17 +163,30 @@ export async function guardarPrecios(actorId: string, unidadId: string, cambios:
  * Mueve el stock de un producto/tamaño SOLO si lleva conteo. Nunca bloquea: si el conteo quedara bajo cero se deja en 0 y se
  * devuelve un aviso. Sin fila o sin conteo no hace nada.
  */
-async function moverStock(db: pg.PoolClient, sedeId: string, productId: string, sizeId: string | null, delta: number): Promise<{ aviso: string | null }> {
+async function moverStock(
+  db: pg.PoolClient,
+  sedeId: string,
+  productId: string,
+  sizeId: string | null,
+  delta: number,
+  ref: { salidaId: string; usuarioId: string }
+): Promise<{ aviso: string | null }> {
   if (delta === 0) return { aviso: null }
-  const { rows } = await db.query(
-    `select id, cantidad from stock where sede_id = $1 and product_id = $2 and product_size_id is not distinct from $3 for update`,
-    [sedeId, productId, sizeId]
-  )
-  const fila = rows[0]
-  if (!fila || fila.cantidad === null) return { aviso: null }
-  const nueva = Number(fila.cantidad) + delta
-  await db.query(`update stock set cantidad = $2, actualizado_en = now() where id = $1`, [fila.id, Math.max(0, nueva)])
-  return { aviso: nueva < 0 ? `En Stock había ${fila.cantidad} y salieron ${-delta}: el conteo quedó en 0.` : null }
+  // Sale a la calle = traslado de salida (destino «ruta»); lo que vuelve = devolución. Una corrección de lo que volvió
+  // hacia abajo vuelve a salir. Todo ligado a la salida (movimientos, 0062).
+  const m = await registrarMovimientoStock(db, {
+    sedeId,
+    productId,
+    productSizeId: sizeId,
+    tipo: delta < 0 ? 'traslado_salida' : 'devolucion',
+    cantidad: delta,
+    destino: 'ruta',
+    referenciaTipo: 'salida_unidad',
+    referenciaId: ref.salidaId,
+    usuarioId: ref.usuarioId,
+  })
+  if (!m || !m.faltante) return { aviso: null }
+  return { aviso: `En Stock había ${(m.saldoDespues ?? 0) + (-delta - m.faltante)} y salieron ${-delta}: el conteo quedó en 0 (faltaron ${m.faltante}).` }
 }
 
 // ———————————————————————————————————————————————————————————————— salidas ————
@@ -390,7 +404,7 @@ async function aplicarSalio(db: pg.PoolClient, actorId: string, id: string, unid
     const salio = i.cantidad_salio ?? i.cantidad
     const precio = await precioInterno(db, unidad.id, i.product_id, i.product_size_id)
     await db.query(`update salidas_unidad_items set cantidad_salio = $2, precio_interno = $3 where id = $1`, [i.id, salio, precio])
-    const m = await moverStock(db, s.sede_id, i.product_id, i.product_size_id, -salio)
+    const m = await moverStock(db, s.sede_id, i.product_id, i.product_size_id, -salio, { salidaId: id, usuarioId: actorId })
     if (m.aviso) avisos.push(`${i.nombre_producto}${i.tamano ? ` ${i.tamano}` : ''}: ${m.aviso}`)
   }
   await db.query(`update salidas_unidad set estado = 'salio', salio_por = $2, salio_en = now() where id = $1`, [id, actorId])
@@ -455,7 +469,7 @@ export async function registrarDevolucion(actorId: string, id: string, items: Ar
       await db.query(`update salidas_unidad_items set cantidad_devuelta = $2 where id = $1`, [linea.id, it.cantidadDevuelta])
       // Lo que vuelve regresa al stock del local solo si la unidad lo hace (Calle sí) y solo donde hay conteo.
       if (unidad.regresaAStock) {
-        const m = await moverStock(db, s.sede_id, linea.product_id, linea.product_size_id, it.cantidadDevuelta - antes)
+        const m = await moverStock(db, s.sede_id, linea.product_id, linea.product_size_id, it.cantidadDevuelta - antes, { salidaId: id, usuarioId: actorId })
         if (m.aviso) avisos.push(`${linea.nombre_producto}: ${m.aviso}`)
       }
     }

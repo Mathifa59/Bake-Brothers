@@ -489,6 +489,17 @@ describe.skipIf(!hayBaseDeDatosReal)('ciclo Órdenes → Producción → Stock',
       const c = await producido(como('operador', cedros), 'Cupcakes Artesanal', 20)
       expect(c.json()).toMatchObject({ aVitrina: 17, cantidadStock: 22 })
       expect((await pool.query(`select count(*)::int n from produccion_dia where fecha = $1 and product_id = $2`, [LUNES, prod['Cupcakes Artesanal']])).rows[0].n).toBe(1)
+      // Lo producido entra como «entrada de producción» a la vitrina (no como ajuste genérico).
+      const mov = await pool.query(
+        `select tipo, cantidad, destino from stock_movimientos
+          where referencia_tipo = 'produccion' and referencia_id = (select id from produccion_dia where fecha = $2 and product_id = $1)
+          order by creado_en`,
+        [prod['Cupcakes Artesanal'], LUNES]
+      )
+      expect(mov.rows).toEqual([
+        { tipo: 'entrada_produccion', cantidad: 12, destino: 'vitrina' },
+        { tipo: 'entrada_produccion', cantidad: 5, destino: 'vitrina' },
+      ])
     })
 
     it('si solo se produjo lo comprometido por pedido, no entra nada a la vitrina', async () => {

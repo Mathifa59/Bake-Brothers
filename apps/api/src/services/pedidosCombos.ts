@@ -76,7 +76,9 @@ export async function validarItemsCombo(
   tenantId: string,
   items: ItemComboInput[],
   canalPedido: CanalPedido,
-  sedeId: string | null = null
+  sedeId: string | null = null,
+  /** Venta de mostrador: el conteo no bloquea (ver validarYValorizarItemsTienda). */
+  omitirStock = false
 ): Promise<ResultadoItemsCombo> {
   const itemsValidados: OrderItemInsert[] = []
   const lineasStock: LineaParaStock[] = []
@@ -215,7 +217,7 @@ export async function validarItemsCombo(
     }
   }
 
-  const stock = await verificarStockDeLineas(client, lineasStock, sedeId)
+  const stock = omitirStock ? ({ ok: true } as const) : await verificarStockDeLineas(client, lineasStock, sedeId)
   if (!stock.ok) return stock
 
   return { ok: true, items: itemsValidados, subtotal, requiereConfirmarCombo }

@@ -44,7 +44,9 @@ export async function validarYValorizarItemsTienda(
   tenantId: string,
   items: ItemTiendaInput[],
   fechaEntregaISO: string,
-  sedeId: string | null = null
+  sedeId: string | null = null,
+  /** Venta de mostrador («se lleva ahora»): el producto está en la mano; el conteo no bloquea (lo que falte queda como faltante). */
+  omitirStock = false
 ): Promise<ResultadoItemsTienda> {
   // 1. Productos reales del catálogo — por slug exacto (apps/web, que ya
   // conoce el slug real del catálogo estructurado) o texto aproximado (el
@@ -121,7 +123,7 @@ export async function validarYValorizarItemsTienda(
   }
 
   // 2b. Lo agotado no se vende: stock por sede (producto + tamaño). Sin fila de stock = disponible.
-  const stock = await verificarStockDeLineas(
+  const stock = omitirStock ? ({ ok: true } as const) : await verificarStockDeLineas(
     client,
     items.map((item) => {
       const producto = porBusqueda.get(item)!

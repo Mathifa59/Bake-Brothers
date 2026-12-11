@@ -12,12 +12,24 @@ import { fechaDeLaDireccion, localDeLaDireccion, mensajeDeError, ordenarEmpanada
 import { Cargando, ErrorCarga, Pill, Portada, Tarjeta } from '../components/bakeos/ui'
 import FormMayorista from '../components/ordenes/FormMayorista'
 import FormRappi from '../components/ordenes/FormRappi'
-import ImprimirHojas from '../components/ordenes/ImprimirHojas'
+import HojaDelDiaBarra from '../components/ordenes/HojaDelDia'
+import { MEDIOS } from '../components/caja/TicketCaja'
+import { cobrarPedido, cobradoDelDia } from '../lib/apiClient'
 
 const PESTANAS = [
-  { id: 'lista', etiqueta: 'Del día' },
-  { id: 'mayorista', etiqueta: 'Mayorista' },
-  { id: 'rappi', etiqueta: 'Rappi' },
+  { id: 'mayoristas', etiqueta: 'Mayoristas' },
+  { id: 'encargos', etiqueta: 'Encargos' },
+]
+// Direcciones viejas (?ver=lista|mayorista|rappi) siguen funcionando.
+const PESTANA_ANTERIOR = { lista: 'encargos', mayorista: 'mayoristas', rappi: 'encargos' }
+
+// Filtro de canal dentro de Encargos (Rappi es un canal más).
+const FILTROS_CANAL = [
+  { id: 'todos', texto: 'Todos', canales: null },
+  { id: 'presencial', texto: 'En el local', canales: ['presencial'] },
+  { id: 'whatsapp', texto: 'WhatsApp', canales: ['whatsapp'] },
+  { id: 'redes', texto: 'Web y redes', canales: ['web', 'instagram', 'facebook'] },
+  { id: 'rappi', texto: 'Rappi', canales: ['rappi'] },
 ]
 
 const CANAL = {
@@ -42,7 +54,7 @@ async function cargarOrdenes(fecha, sedeId) {
     let q = supabase
       .from('orders')
       .select(
-        'numero, estado, canal, horario_entrega, total, total_pendiente, fuera_de_corte, referencia_externa, nota, sedes(nombre), customers(nombre), order_items(nombre_producto, tamano, cantidad)'
+        'numero, estado, canal, horario_entrega, total, total_pendiente, metodo_pago, fuera_de_corte, referencia_externa, nota, sedes(nombre), customers(nombre), order_items(nombre_producto, tamano, cantidad)'
       )
       .eq('fecha_entrega', fecha)
       .neq('estado', 'draft')
@@ -82,10 +94,82 @@ function resumenLineas(items) {
   return partes.join(' · ')
 }
 
-function TarjetaOrden({ orden, onAnular, anulando }) {
+const ESTADOS_AVANZADOS = ['in_production', 'out_for_delivery', 'delivered']
+/** ¿Ya está pagada? Por sus cobros (Entrega B) o, para pedidos de antes, por su estado y medio de pago. */
+function estaPagada(o, cobrado) {
+  const total = Number(o.total)
+  if (o.estado === 'cancelled') return false
+  if (total > 0 && cobrado >= total - 0.001) return true
+  if (o.estado === 'paid') return true
+  return o.canal !== 'mayorista' && ESTADOS_AVANZADOS.includes(o.estado) && o.metodo_pago && o.metodo_pago !== 'contraentrega'
+}
+
+function CobroEnOrden({ orden, cobrado, onCobrada }) {
+  const [abierto, setAbierto] = useState(false)
+  const [medio, setMedio] = useState('efectivo')
+  const [totalTexto, setTotalTexto] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const [error, setError] = useState(null)
+  const sinTotal = orden.total_pendiente || !(Number(orden.total) > 0)
+  const totalManual = totalTexto.trim() ? Number(totalTexto.replace(',', '.')) : null
+  const falta = sinTotal ? totalManual : Math.max(0, Number(orden.total) - cobrado)
+  const cobrar = async () => {
+    setEnviando(true)
+    setError(null)
+    try {
+      await cobrarPedido(orden.numero, { medio, ...(sinTotal ? { total: totalManual } : {}) })
+      setAbierto(false)
+      onCobrada()
+    } catch (e) {
+      setError(mensajeDeError(e))
+    } finally {
+      setEnviando(false)
+    }
+  }
+  if (!abierto)
+    return (
+      <button type="button" onClick={() => setAbierto(true)} className="h-10 flex-1 rounded-xl bg-tinta px-3 text-xs font-bold text-white transition hover:bg-black">
+        Cobrar
+      </button>
+    )
+  return (
+    <div className="mt-2 w-full space-y-2 rounded-xl border border-borde bg-white p-2.5">
+      {sinTotal && (
+        <input
+          value={totalTexto}
+          onChange={(e) => setTotalTexto(e.target.value.replace(/[^\d.,]/g, ''))}
+          inputMode="decimal"
+          placeholder="Total S/ (a mano)"
+          aria-label="Total de la orden"
+          className="h-10 w-full rounded-lg border border-borde px-3 text-sm outline-none focus:border-acento"
+        />
+      )}
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Medio de pago">
+        {MEDIOS.map(([v, t]) => (
+          <button key={v} type="button" role="radio" aria-checked={medio === v} onClick={() => setMedio(v)} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${medio === v ? 'bg-acento-oscuro text-white' : 'border border-borde'}`}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {error && <p className="text-xs text-red-700">{error}</p>}
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setAbierto(false)} className="h-10 rounded-lg border border-borde px-3 text-xs font-semibold">
+          Cancelar
+        </button>
+        <button type="button" disabled={enviando || !(falta > 0)} onClick={cobrar} className="h-10 flex-1 rounded-lg bg-tinta text-xs font-bold text-white disabled:opacity-50">
+          {enviando ? 'Cobrando…' : falta > 0 ? `Cobrar ${formatoPrecio(falta)}` : 'Escribe el total'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function TarjetaOrden({ orden, onAnular, anulando, cobrado, onCobrada }) {
   const estado = estadoEquipo(orden.estado)
   const canal = CANAL[orden.canal] ?? CANAL.presencial
   const puedeAnular = orden.estado === 'confirmed' || orden.estado === 'paid'
+  const pagada = estaPagada(orden, cobrado)
+  const puedeCobrar = !pagada && orden.estado !== 'cancelled' && orden.estado !== 'draft'
   return (
     <li className={`rounded-2xl border border-borde bg-hueso p-3.5 ${orden.estado === 'cancelled' ? 'opacity-60' : ''}`}>
       <div className="flex items-start justify-between gap-2">
@@ -105,16 +189,22 @@ function TarjetaOrden({ orden, onAnular, anulando }) {
         <Pill tono={canal.tono}>{canal.texto}</Pill>
         {orden.total_pendiente ? <Pill tono="neutro">Total por cotizar</Pill> : <span className="text-xs font-semibold">{formatoPrecio(orden.total)}</span>}
         {orden.fuera_de_corte && <Pill tono="prioridad">Fuera de corte</Pill>}
+        {orden.estado !== 'cancelled' && <Pill tono={pagada ? 'ok' : 'prioridad'}>{pagada ? 'Pagado' : 'Por cobrar'}</Pill>}
       </div>
-      {puedeAnular && (
-        <button
-          type="button"
-          disabled={anulando === orden.numero}
-          onClick={() => onAnular(orden)}
-          className="mt-3 h-10 w-full rounded-xl border border-borde text-xs font-semibold text-gris disabled:opacity-50"
-        >
-          Anular
-        </button>
+      {(puedeCobrar || puedeAnular) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {puedeAnular && (
+            <button
+              type="button"
+              disabled={anulando === orden.numero}
+              onClick={() => onAnular(orden)}
+              className="h-10 rounded-xl border border-borde px-3 text-xs font-semibold text-gris hover:border-tinta/30 disabled:opacity-50"
+            >
+              Anular
+            </button>
+          )}
+          {puedeCobrar && <CobroEnOrden orden={orden} cobrado={cobrado} onCobrada={onCobrada} />}
+        </div>
       )}
     </li>
   )
@@ -136,7 +226,11 @@ export default function Ordenes() {
   // La fecha, el local y la pestaña viven en la dirección (/ordenes?fecha=…&local=…&ver=…): sobreviven a recargar,
   // viajan a Nuevo pedido y vuelven. Sin fecha en la dirección se mira «mañana», el día en que se trabaja esta lista.
   const fecha = fechaDeLaDireccion(params.get('fecha')) ?? manana
-  const pestana = PESTANAS.some((p) => p.id === params.get('ver')) ? params.get('ver') : 'lista'
+  const verPedido = PESTANA_ANTERIOR[params.get('ver')] ?? params.get('ver')
+  const pestana = PESTANAS.some((p) => p.id === verPedido) ? verPedido : 'mayoristas'
+  const [filtroCanal, setFiltroCanal] = useState('todos')
+  const [formMayorista, setFormMayorista] = useState(params.get('ver') === 'mayorista')
+  const [formRappi, setFormRappi] = useState(params.get('ver') === 'rappi')
   const localElegido = localDeLaDireccion(params.get('local'))
   // Administración arranca en el primer local (como siempre); el perfil Órdenes no se filtra por local: «Todos».
   const localPorDefecto = perfil?.rol === 'admin' ? (sedes[0]?.id ?? '') : ''
@@ -200,6 +294,21 @@ export default function Ordenes() {
   }, [eligeLocal])
 
   const { datos: ordenes, error, recargar } = useDatosVivos(() => cargarOrdenes(fecha, sedeId), { tablas: ['orders'], deps: [fecha, sedeId] })
+  // Lo cobrado de cada orden (los cobros se leen por la API): se refresca con cada cambio de las órdenes.
+  const [cobrado, setCobrado] = useState({})
+  useEffect(() => {
+    let vivo = true
+    cobradoDelDia(fecha, eligeLocal ? sedeId : null)
+      .then((c) => vivo && setCobrado(c))
+      .catch(() => vivo && setCobrado({}))
+    return () => {
+      vivo = false
+    }
+  }, [fecha, sedeId, eligeLocal, ordenes])
+  const mayoristas = (ordenes ?? []).filter((o) => o.canal === 'mayorista')
+  const canalesFiltro = FILTROS_CANAL.find((f) => f.id === filtroCanal)?.canales
+  const encargos = (ordenes ?? []).filter((o) => o.canal !== 'mayorista' && (!canalesFiltro || canalesFiltro.includes(o.canal)))
+  const cuentaCanal = (f) => (ordenes ?? []).filter((o) => o.canal !== 'mayorista' && o.estado !== 'cancelled' && (!f.canales || f.canales.includes(o.canal))).length
   const { datos: catalogo, error: errorCatalogo, recargar: recargarCatalogo } = useDatosVivos(cargarCatalogo)
 
   const corte = useMemo(() => evaluarCorteOrden(ahora, fecha), [ahora, fecha])
@@ -293,16 +402,21 @@ export default function Ordenes() {
         </Tarjeta>
       )}
 
-      <div role="tablist" aria-label="Órdenes" className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-borde/60 p-1 md:max-w-md">
+      <div role="tablist" aria-label="Órdenes" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-borde/60 p-1 md:max-w-sm">
         {PESTANAS.map((p) => (
           <button
             key={p.id}
             role="tab"
             aria-selected={pestana === p.id}
-            onClick={() => cambiar({ ver: p.id === 'lista' ? null : p.id })}
-            className={`h-11 rounded-lg text-sm font-semibold transition-colors ${pestana === p.id ? 'bg-tinta text-white' : 'text-gris'}`}
+            onClick={() => cambiar({ ver: p.id === 'mayoristas' ? null : p.id })}
+            className={`h-11 rounded-lg text-sm font-semibold transition-colors ${pestana === p.id ? 'bg-tinta text-white shadow-sm' : 'text-gris hover:text-tinta'}`}
           >
             {p.etiqueta}
+            {ordenes && (
+              <span className={`ml-1.5 text-xs ${pestana === p.id ? 'text-white/70' : ''}`}>
+                {(p.id === 'mayoristas' ? mayoristas : (ordenes ?? []).filter((o) => o.canal !== 'mayorista')).filter((o) => o.estado !== 'cancelled').length}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -312,78 +426,128 @@ export default function Ordenes() {
           {errorAccion}
         </p>
       )}
+      {error && <ErrorCarga mensaje={error} />}
+      {!ordenes && !error && <Cargando texto="Cargando órdenes…" />}
 
-      <div className="mt-4 pb-8">
-        {pestana === 'lista' && (
-          <>
-            {error && <ErrorCarga mensaje={error} />}
-            {!ordenes && !error && <Cargando texto="Cargando órdenes…" />}
-            {ordenes && (
-              <>
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <p className="text-sm text-gris">
-                    {ordenes.filter((o) => o.estado !== 'cancelled').length} orden(es) para {fecha === hoy ? 'hoy' : fecha === manana ? 'mañana' : fechaCorta(fecha)}
-                  </p>
-                  <Link
-                    to="/nuevo-pedido"
-                    onClick={irANuevoEncargo}
-                    className="flex h-10 items-center gap-1.5 rounded-xl border border-tinta px-3 text-xs font-semibold text-tinta"
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                    Nuevo encargo
-                  </Link>
-                </div>
-                <ImprimirHojas fecha={fecha} sedeId={sedeId} esAdmin={eligeLocal} />
-                {ordenes.length === 0 ? (
-                  <Tarjeta className="text-center text-sm text-gris">No hay órdenes para esa fecha{sedeId ? ` en ${nombreLocal ?? 'este local'}` : ''}. Registra una en Mayorista o Rappi.</Tarjeta>
-                ) : (
-                  <ul className="grid gap-2.5 xl:grid-cols-2 2xl:grid-cols-3">
-                    {ordenes.map((o) => (
-                      <TarjetaOrden key={o.numero} orden={o} onAnular={anular} anulando={anulando} />
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </>
-        )}
+      <div className="mt-4">
+        {/* ——— Mayoristas ——— */}
+        <div hidden={pestana !== 'mayoristas'}>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <p className="text-sm text-gris">
+              {mayoristas.filter((o) => o.estado !== 'cancelled').length} orden(es) para {fecha === hoy ? 'hoy' : fecha === manana ? 'mañana' : fechaCorta(fecha)}
+            </p>
+            <button
+              type="button"
+              aria-expanded={formMayorista}
+              onClick={() => setFormMayorista((x) => !x)}
+              className={`flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${formMayorista ? 'border border-borde text-gris' : 'bg-tinta text-white shadow-sm hover:bg-black'}`}
+            >
+              <Plus size={14} aria-hidden="true" className={formMayorista ? 'rotate-45 transition' : 'transition'} />
+              {formMayorista ? 'Cerrar' : 'Nueva orden'}
+            </button>
+          </div>
+          {errorCatalogo && <ErrorCarga mensaje={errorCatalogo} />}
+          {catalogo && (
+            <div hidden={!formMayorista} className="mb-5 rounded-3xl border border-borde/70 bg-white p-4 shadow-sm">
+              <p className="mb-3 rounded-xl border border-acento/40 bg-acento-suave px-3 py-2.5 text-sm font-semibold text-acento-oscuro" aria-live="polite">
+                {destino}
+              </p>
+              <FormMayorista
+                empanadas={catalogo.empanadas}
+                postres={catalogo.postres}
+                mayoristas={catalogo.mayoristas}
+                fecha={fecha}
+                corte={corte}
+                sedeId={eligeLocal ? sedeId : undefined}
+                destino={destino}
+                onPendiente={marcarMayorista}
+                onRegistrada={alRegistrar}
+              />
+            </div>
+          )}
+          {ordenes && mayoristas.length === 0 ? (
+            <Tarjeta className="text-center text-sm text-gris">No hay órdenes de mayoristas para esa fecha{sedeId ? ` en ${nombreLocal ?? 'este local'}` : ''}.</Tarjeta>
+          ) : (
+            <ul className="grid gap-2.5 xl:grid-cols-2 2xl:grid-cols-3">
+              {mayoristas.map((o) => (
+                <TarjetaOrden key={o.numero} orden={o} onAnular={anular} anulando={anulando} cobrado={cobrado[o.numero] ?? 0} onCobrada={recargar} />
+              ))}
+            </ul>
+          )}
+        </div>
 
-        {pestana !== 'lista' && errorCatalogo && <ErrorCarga mensaje={errorCatalogo} />}
-        {pestana !== 'lista' && !catalogo && !errorCatalogo && <Cargando texto="Cargando catálogo…" />}
-        {pestana !== 'lista' && (
-          <p className="mb-3 rounded-xl border border-acento/40 bg-acento-suave px-3 py-2.5 text-sm font-semibold text-acento-oscuro" aria-live="polite">
-            {destino}
-          </p>
-        )}
-        {catalogo && (
-          <div hidden={pestana !== 'mayorista'}>
-            <FormMayorista
-              empanadas={catalogo.empanadas}
-              postres={catalogo.postres}
-              mayoristas={catalogo.mayoristas}
-              fecha={fecha}
-              corte={corte}
-              sedeId={eligeLocal ? sedeId : undefined}
-              destino={destino}
-              onPendiente={marcarMayorista}
-              onRegistrada={alRegistrar}
-            />
+        {/* ——— Encargos (incluye Rappi como canal) ——— */}
+        <div hidden={pestana !== 'encargos'}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none]" role="group" aria-label="Canal">
+              {FILTROS_CANAL.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={filtroCanal === f.id}
+                  onClick={() => setFiltroCanal(f.id)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${filtroCanal === f.id ? 'bg-tinta text-white' : 'border border-borde bg-white text-tinta hover:border-tinta/40'}`}
+                >
+                  {f.texto} <span className="opacity-60">{ordenes ? cuentaCanal(f) : ''}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                aria-expanded={formRappi}
+                onClick={() => setFormRappi((x) => !x)}
+                className="flex h-10 items-center gap-1.5 rounded-xl border border-borde bg-white px-3 text-xs font-semibold text-tinta hover:border-tinta/40"
+              >
+                <Plus size={14} aria-hidden="true" />
+                Pedido Rappi
+              </button>
+              <Link to="/nuevo-pedido" onClick={irANuevoEncargo} className="flex h-10 items-center gap-1.5 rounded-xl bg-tinta px-3 text-xs font-bold text-white shadow-sm hover:bg-black">
+                <Plus size={14} aria-hidden="true" />
+                Nuevo encargo
+              </Link>
+            </div>
           </div>
-        )}
-        {catalogo && (
-          <div hidden={pestana !== 'rappi'}>
-            <FormRappi
-              productos={catalogo.todos}
-              fecha={fecha}
-              corte={corte}
-              sedeId={eligeLocal ? sedeId : undefined}
-              destino={destino}
-              onPendiente={marcarRappi}
-              onRegistrada={alRegistrar}
-            />
-          </div>
-        )}
+          {catalogo && (
+            <div hidden={!formRappi} className="mb-5 rounded-3xl border border-borde/70 bg-white p-4 shadow-sm">
+              <p className="mb-3 rounded-xl border border-acento/40 bg-acento-suave px-3 py-2.5 text-sm font-semibold text-acento-oscuro" aria-live="polite">
+                {destino}
+              </p>
+              <FormRappi
+                productos={catalogo.todos}
+                fecha={fecha}
+                corte={corte}
+                sedeId={eligeLocal ? sedeId : undefined}
+                destino={destino}
+                onPendiente={marcarRappi}
+                onRegistrada={alRegistrar}
+              />
+            </div>
+          )}
+          {ordenes && encargos.length === 0 ? (
+            <Tarjeta className="text-center text-sm text-gris">No hay encargos {filtroCanal !== 'todos' ? 'de ese canal ' : ''}para esa fecha.</Tarjeta>
+          ) : (
+            <ul className="grid gap-2.5 xl:grid-cols-2 2xl:grid-cols-3">
+              {encargos.map((o) => (
+                <TarjetaOrden key={o.numero} orden={o} onAnular={anular} anulando={anulando} cobrado={cobrado[o.numero] ?? 0} onCobrada={recargar} />
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
+
+      <HojaDelDiaBarra
+        fecha={fecha}
+        sedeId={sedeId}
+        esAdmin={eligeLocal}
+        nombreLocal={nombreLocal}
+        oculta={hayPendiente}
+        parciales={[
+          { hoja: 'mayoristas', texto: 'Solo mayoristas' },
+          { hoja: 'agendados', texto: 'Solo agendados' },
+        ]}
+      />
+      <div className="h-6" />
     </>
   )
 }

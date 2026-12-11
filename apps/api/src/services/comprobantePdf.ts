@@ -70,7 +70,7 @@ export async function generarComprobantePdf(
       : `Delivery — ${pedido.direccion ?? ''}, ${pedido.distrito ?? ''}`
   )
   filaInfo('Fecha de entrega:', `${pedido.fechaEntrega} — ${pedido.horario}`)
-  filaInfo('Método de pago:', etiquetaMetodoPago(pedido.metodoPago))
+  filaInfo('Método de pago:', pedido.metodoPago ? etiquetaMetodoPago(pedido.metodoPago) : 'Sin cobro (canje)')
   filaInfo('Estado:', pedido.estado === 'paid' ? 'Pagado' : pedido.estadoLegible)
   if (pedido.nota) {
     filaInfo('Nota:', pedido.nota)
@@ -121,6 +121,66 @@ export async function generarComprobantePdf(
     .fillColor('#888')
     .text('Delivery y descuentos, si aplican, los confirma el equipo por separado.', 50, doc.y)
 
+  doc.end()
+  return fin
+}
+
+/**
+ * Ticket de venta interna para la impresora térmica de caja: 80 mm de ancho (o 58 mm), alto según las líneas.
+ * NO es un comprobante electrónico (eso es la boleta/factura de Mifact): lo dice al pie.
+ */
+export async function generarTicketPdf(
+  client: pg.PoolClient,
+  tenantId: string,
+  numero: string,
+  anchoMm: 58 | 80 = 80
+): Promise<Buffer | null> {
+  const pedido = await pedidoPorNumero(client, tenantId, numero)
+  if (!pedido) return null
+  const ancho = (anchoMm / 25.4) * 72
+  const m = anchoMm === 58 ? 8 : 12
+  const util = ancho - m * 2
+  const fs1 = anchoMm === 58 ? 7.5 : 8.5
+  const alto = 230 + pedido.items.length * 24 + (pedido.nota ? 30 : 0)
+  const doc = new PDFDocument({ size: [ancho, alto], margin: m })
+  const chunks: Buffer[] = []
+  doc.on('data', (c) => chunks.push(c))
+  const fin = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))))
+
+  const linea = () => {
+    doc.moveDown(0.3)
+    doc.moveTo(m, doc.y).lineTo(ancho - m, doc.y).dash(2, { space: 2 }).strokeColor('#000').stroke().undash()
+    doc.moveDown(0.4)
+  }
+  doc.font('Helvetica-Bold').fontSize(fs1 + 3).text('BAKE BROTHERS', m, m, { width: util, align: 'center' })
+  doc.font('Helvetica').fontSize(fs1).text(pedido.sedeNombre ?? '', { width: util, align: 'center' })
+  doc.text('VENTA INTERNA', { width: util, align: 'center' })
+  linea()
+  doc.text(`Pedido ${pedido.numero}`, { width: util })
+  doc.text(new Date(pedido.creadoEn).toLocaleString('es-PE', { timeZone: 'America/Lima' }), { width: util })
+  if (pedido.cliente?.nombre) doc.text(`Cliente: ${pedido.cliente.nombre}`, { width: util })
+  linea()
+  for (const it of pedido.items) {
+    const nombre = it.tamano ? `${it.nombre} (${it.tamano})` : it.nombre
+    const y = doc.y
+    doc.text(`${it.cantidad} x ${nombre}`, m, y, { width: util - 50 })
+    const yFin = doc.y
+    doc.text(`${(it.precio * it.cantidad).toFixed(2)}`, m, y, { width: util, align: 'right' })
+    doc.y = Math.max(yFin, doc.y)
+  }
+  linea()
+  doc.font('Helvetica-Bold').fontSize(fs1 + 2).text(`TOTAL S/ ${pedido.total.toFixed(2)}`, m, doc.y, { width: util, align: 'right' })
+  doc.font('Helvetica').fontSize(fs1).text(`Pago: ${pedido.estado === 'paid' || pedido.estado === 'delivered' ? etiquetaMetodoPago(pedido.metodoPago ?? '') : 'Por cobrar'}`, {
+    width: util,
+    align: 'right',
+  })
+  if (pedido.nota) {
+    doc.moveDown(0.4)
+    doc.text(`Nota: ${pedido.nota}`, { width: util })
+  }
+  linea()
+  doc.fontSize(fs1 - 1).text('Este ticket no es un comprobante de pago electrónico.', { width: util, align: 'center' })
+  doc.text('¡Gracias por tu compra!', { width: util, align: 'center' })
   doc.end()
   return fin
 }

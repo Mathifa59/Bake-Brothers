@@ -1,6 +1,7 @@
 import type pg from 'pg'
-import { evaluarCorteOrden, type EstadoPedido, type TipoEntrega } from '@bakebrothers/domain'
+import { evaluarCorteOrden, partesLima, type EstadoPedido, type TipoEntrega } from '@bakebrothers/domain'
 import {
+  findOrCreateClienteSinTelefono,
   findOrCreateCustomer,
   siguienteNumeroDePedido,
   insertarPedido,
@@ -10,6 +11,27 @@ import {
 import { validarYValorizarItemsTienda, type ItemTiendaInput } from './pedidosTienda.js'
 import { validarItemsCatering, type ItemCateringInput } from './pedidosCatering.js'
 import { validarItemsCombo, type ItemComboInput } from './pedidosCombos.js'
+import { registrarMovimientoStock } from './movimientosStock.js'
+
+/** Nombre del cliente de mostrador cuando no se identifica a nadie («cliente varios»). */
+export const CLIENTE_VARIOS = 'Cliente varios'
+
+export type MedioDeCobro = 'yape' | 'plin' | 'transferencia' | 'tarjeta' | 'efectivo'
+export type TipoDocumento = 'interna' | 'boleta' | 'factura'
+
+/** Cliente de la venta: con teléfono se reconoce por él; solo con nombre, por nombre; sin nada, «Cliente varios». */
+export interface ClienteDashboardInput {
+  nombre?: string | null
+  telefono?: string | null
+  correo?: string | null
+  dni?: string | null
+}
+
+export interface CanjeInput {
+  destinoId: string
+  detalle?: string | null
+  motivo: string
+}
 
 /**
  * Versión del puente apps/admin → apps/api: un operador arma un pedido a
@@ -42,7 +64,8 @@ export interface ItemPedidoCombo extends ItemComboInput {
 export type ItemPedidoDashboardInput = ItemPedidoProducto | ItemPedidoCatering | ItemPedidoCombo
 
 export interface CrearPedidoDashboardInput {
-  cliente: ClienteInput
+  /** null = «Cliente varios» (mostrador). */
+  cliente: ClienteDashboardInput | ClienteInput | null
   tipoEntrega: TipoEntrega
   direccion?: string | null
   distrito?: string | null
@@ -65,10 +88,32 @@ export interface CrearPedidoDashboardInput {
   // Resuelto y autorizado por el caller (la ruta), nunca por el cliente:
   // forzado a la sede del operador si es 'operador', validado si es admin.
   sedeId: string | null
+  /** «Se lleva ahora» (venta de mostrador): fecha y hora de ahora, nace entregado y descuenta el stock del local. */
+  seLlevaAhora?: boolean
+  /** Venta (por defecto) o canje: total 0, sin cobro ni documento, con destino y motivo. */
+  canje?: CanjeInput | null
+  /** Documento elegido al registrar (venta interna por defecto). La emisión de boleta/factura la hace la ruta, después. */
+  tipoDocumento?: TipoDocumento
+  /** Quién registra (queda en el cobro y en los movimientos de stock). */
+  usuarioId?: string | null
 }
 
 export type ResultadoCrearPedidoDashboard =
-  | { ok: true; numero: string; estado: EstadoPedido; subtotal: number; total: number }
+  | {
+      ok: true
+      numero: string
+      orderId: string
+      customerId: string
+      estado: EstadoPedido
+      subtotal: number
+      total: number
+      tipoPedido: 'venta' | 'canje'
+      tipoDocumento: TipoDocumento
+      /** Cobro registrado (si se marcó pagado). */
+      cobrado: number
+      /** Salidas de stock que no alcanzaron (el conteo quedó en 0). */
+      faltantes: { producto: string; tamano: string | null; faltante: number }[]
+    }
   | { ok: false; error: string; detalle?: unknown }
 
 function esProducto(i: ItemPedidoDashboardInput): i is ItemPedidoProducto {
@@ -98,7 +143,7 @@ export async function crearPedidoDashboard(
   let subtotal = 0
 
   if (itemsProducto.length > 0) {
-    const resultado = await validarYValorizarItemsTienda(client, tenantId, itemsProducto, input.fechaEntregaISO, input.sedeId)
+    const resultado = await validarYValorizarItemsTienda(client, tenantId, itemsProducto, input.fechaEntregaISO, input.sedeId, Boolean(input.seLlevaAhora))
     if (!resultado.ok) return resultado
     itemsParaInsertar.push(...resultado.items)
     subtotal += resultado.subtotal
@@ -113,7 +158,7 @@ export async function crearPedidoDashboard(
   }
 
   if (itemsCombo.length > 0) {
-    const resultado = await validarItemsCombo(client, tenantId, itemsCombo, 'presencial', input.sedeId)
+    const resultado = await validarItemsCombo(client, tenantId, itemsCombo, 'presencial', input.sedeId, Boolean(input.seLlevaAhora))
     if (!resultado.ok) return resultado
     itemsParaInsertar.push(...resultado.items)
     subtotal += resultado.subtotal
@@ -123,6 +168,24 @@ export async function crearPedidoDashboard(
     return { ok: false, error: 'DIRECCION_REQUERIDA' }
   }
 
+  const esCanje = Boolean(input.canje)
+  const tipoDocumento: TipoDocumento = input.tipoDocumento ?? 'interna'
+  const mostrador = Boolean(input.seLlevaAhora)
+  if (esCanje) {
+    if (tipoDocumento !== 'interna') return { ok: false, error: 'CANJE_SIN_DOCUMENTO' }
+    const { rows: destinos } = await client.query<{ requiere_detalle: boolean }>(
+      `select requiere_detalle from canje_destinos where id = $1 and tenant_id = $2 and activo`,
+      [input.canje!.destinoId, tenantId]
+    )
+    if (!destinos[0]) return { ok: false, error: 'DESTINO_CANJE_INVALIDO' }
+    if (!input.canje!.motivo?.trim()) return { ok: false, error: 'MOTIVO_CANJE_REQUERIDO' }
+    if (destinos[0].requiere_detalle && !input.canje!.detalle?.trim()) return { ok: false, error: 'DETALLE_CANJE_REQUERIDO' }
+  }
+  if (mostrador && input.tipoEntrega !== 'tienda') return { ok: false, error: 'MOSTRADOR_SOLO_TIENDA' }
+  // Lo que se lleva ahora sale del local: tiene que estar pagado (o ser un canje).
+  if (mostrador && !esCanje && !input.yaPago) return { ok: false, error: 'MOSTRADOR_REQUIERE_PAGO' }
+  if (mostrador && !input.sedeId) return { ok: false, error: 'SEDE_REQUERIDA' }
+
   const { rows: tenantRows } = await client.query<{ codigo_prefijo: string }>(
     `select codigo_prefijo from tenants where id = $1`,
     [tenantId]
@@ -130,16 +193,25 @@ export async function crearPedidoDashboard(
   const codigoPrefijo = tenantRows[0]?.codigo_prefijo
   if (!codigoPrefijo) return { ok: false, error: 'TENANT_NO_ENCONTRADO' }
 
-  const estado: EstadoPedido = input.yaPago ? 'paid' : 'confirmed'
+  const yaPago = !esCanje && input.yaPago
+  // Mostrador: nace entregado (ya se lo llevó). Si no: pagado o confirmado, como siempre.
+  const estado: EstadoPedido = mostrador ? 'delivered' : yaPago ? 'paid' : 'confirmed'
   // Con qué pagó: solo si ya pagó. Sin pagar, paga al recoger («contraentrega»), sin importar lo que llegue en `metodoPago`.
-  if (input.yaPago && (!input.metodoPago || input.metodoPago === 'contraentrega')) return { ok: false, error: 'METODO_PAGO_REQUERIDO' }
-  const metodoPago = input.yaPago ? input.metodoPago! : 'contraentrega'
-  const total = subtotal
+  if (yaPago && (!input.metodoPago || input.metodoPago === 'contraentrega')) return { ok: false, error: 'METODO_PAGO_REQUERIDO' }
+  const metodoPago = yaPago ? input.metodoPago! : 'contraentrega'
+  // Un canje no se cobra: total 0 (el valor a precio de lista queda en el subtotal y en las líneas).
+  const total = esCanje ? 0 : subtotal
+  const ahora = input.ahora ?? new Date()
+  const lima = partesLima(ahora)
+  const fechaEntrega = mostrador ? lima.fecha : input.fechaEntregaISO
+  const horario = mostrador
+    ? `${((lima.hora + 11) % 12) + 1}:${String(lima.minuto).padStart(2, '0')} ${lima.hora < 12 ? 'am' : 'pm'}`
+    : input.horario
 
-  const customerId = await findOrCreateCustomer(client, tenantId, input.cliente)
+  const customerId = await resolverCliente(client, tenantId, input.cliente)
   const numero = await siguienteNumeroDePedido(client, tenantId, codigoPrefijo)
 
-  await insertarPedido(
+  const orderId = await insertarPedido(
     client,
     tenantId,
     {
@@ -152,8 +224,8 @@ export async function crearPedidoDashboard(
       direccion: input.direccion ?? null,
       distrito: input.tipoEntrega === 'delivery' ? (input.distrito ?? null) : null,
       referencia: input.referencia ?? null,
-      fechaEntrega: input.fechaEntregaISO,
-      horario: input.horario,
+      fechaEntrega,
+      horario,
       nota: input.nota ?? null,
       metodoPago,
       cuponCodigo: null,
@@ -166,10 +238,97 @@ export async function crearPedidoDashboard(
       requiereConfirmarCombo: false,
       // «Nuevo pedido» de un operador NO se bloquea por el corte: solo se MARCA si es para mañana y se registró desde las
       // 11:00 p. m. (un pedido para hoy no es «fuera de corte»: lo valida quien lo toma).
-      fueraDeCorte: evaluarCorteOrden(input.ahora ?? new Date(), input.fechaEntregaISO).motivo === 'pasado_el_corte',
+      fueraDeCorte: !mostrador && evaluarCorteOrden(ahora, fechaEntrega).motivo === 'pasado_el_corte',
     },
     itemsParaInsertar
   )
 
-  return { ok: true, numero, estado, subtotal, total }
+  // Documento y canje (0063): solo se escriben cuando no son los valores por defecto.
+  if (esCanje) {
+    await client.query(
+      `update orders set tipo_pedido = 'canje', metodo_pago = null, canje_destino_id = $2, canje_destino_detalle = $3, canje_motivo = $4
+        where id = $1`,
+      [orderId, input.canje!.destinoId, input.canje!.detalle?.trim() || null, input.canje!.motivo.trim()]
+    )
+  } else if (tipoDocumento !== 'interna') {
+    await client.query(`update orders set tipo_documento = $2 where id = $1`, [orderId, tipoDocumento])
+  }
+
+  // Cobro: una venta pagada deja su cobro (uno, por el total). Un canje no se cobra.
+  let cobrado = 0
+  if (yaPago && total > 0) {
+    await client.query(
+      `insert into cobros (tenant_id, order_id, medio, monto, creado_por)
+       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text))`,
+      [tenantId, orderId, metodoPago, total, input.usuarioId ?? null]
+    )
+    cobrado = total
+  }
+
+  // Stock: lo que se lleva ahora (venta o canje) sale del local en este momento, solo donde hay conteo.
+  // Los encargos para otro día se descuentan con las reservas (Entrega C), no aquí.
+  const faltantes: { producto: string; tamano: string | null; faltante: number }[] = []
+  if (mostrador && input.sedeId) {
+    for (const linea of await lineasDeStock(client, itemsParaInsertar)) {
+      const m = await registrarMovimientoStock(client, {
+        sedeId: input.sedeId,
+        productId: linea.productId,
+        productSizeId: linea.sizeId,
+        tipo: esCanje ? 'canje' : 'venta',
+        cantidad: -linea.cantidad,
+        orderId,
+        usuarioId: input.usuarioId ?? null,
+      })
+      if (m?.faltante) faltantes.push({ producto: linea.nombre, tamano: linea.tamano, faltante: m.faltante })
+    }
+  }
+
+  return {
+    ok: true,
+    numero,
+    orderId,
+    customerId,
+    estado,
+    subtotal,
+    total,
+    tipoPedido: esCanje ? 'canje' : 'venta',
+    tipoDocumento: esCanje ? 'interna' : tipoDocumento,
+    cobrado,
+    faltantes,
+  }
+}
+
+async function resolverCliente(client: pg.PoolClient, tenantId: string, c: CrearPedidoDashboardInput['cliente']): Promise<string> {
+  const nombre = c?.nombre?.trim() || ''
+  const telefono = c?.telefono?.trim() || ''
+  if (telefono) return findOrCreateCustomer(client, tenantId, { nombre: nombre || CLIENTE_VARIOS, telefono, correo: c?.correo ?? null, dni: c?.dni ?? null })
+  return findOrCreateClienteSinTelefono(client, tenantId, nombre || CLIENTE_VARIOS)
+}
+
+/** Qué sale del stock por las líneas de un pedido: productos (con su tamaño) y la composición fija de los combos. */
+async function lineasDeStock(
+  client: pg.PoolClient,
+  items: OrderItemInsert[]
+): Promise<{ productId: string; sizeId: string | null; cantidad: number; nombre: string; tamano: string | null }[]> {
+  const fuera: { productId: string; sizeId: string | null; cantidad: number; nombre: string; tamano: string | null }[] = []
+  for (const it of items) {
+    if (it.productId) {
+      let sizeId: string | null = null
+      if (it.tamano) {
+        const { rows } = await client.query<{ id: string }>(`select id from product_sizes where product_id = $1 and tamano = $2 limit 1`, [it.productId, it.tamano])
+        sizeId = rows[0]?.id ?? null
+      }
+      fuera.push({ productId: it.productId, sizeId, cantidad: it.cantidad, nombre: it.nombreProducto, tamano: it.tamano ?? null })
+    } else if (it.comboId) {
+      const { rows } = await client.query<{ product_id: string; product_size_id: string | null; cantidad: number; nombre: string; tamano: string | null }>(
+        `select ci.product_id, ci.product_size_id, ci.cantidad, p.nombre, ps.tamano
+           from combo_items ci join products p on p.id = ci.product_id left join product_sizes ps on ps.id = ci.product_size_id
+          where ci.combo_id = $1`,
+        [it.comboId]
+      )
+      for (const c of rows)
+        fuera.push({ productId: c.product_id, sizeId: c.product_size_id, cantidad: Number(c.cantidad) * it.cantidad, nombre: c.nombre, tamano: c.tamano })
+    }
+  }
+  return fuera
 }

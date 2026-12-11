@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { registrarMovimientoStock } from './movimientosStock.js'
 import {
   ESTADOS_EN_PLAN,
   armarAgendados,
@@ -312,18 +313,21 @@ export async function marcarProducido(client: pg.PoolClient, tenantId: string, i
   )
   const yaEnStock: number = previo.rows[0]?.cantidad_a_stock ?? 0
 
+  let produccionId: string
   if (previo.rows[0]) {
-    await client.query(
+    const r = await client.query(
       `update produccion_dia set cantidad_producida = $5, cantidad_a_stock = $6, producido_por = $7, producido_en = now()
-       where fecha = $1 and sede_id = $2 and product_id = $3 and product_size_id is not distinct from $4`,
+       where fecha = $1 and sede_id = $2 and product_id = $3 and product_size_id is not distinct from $4 returning id`,
       [input.fechaISO, input.sedeId, input.productId, sizeId, input.cantidadProducida, aVitrina, input.usuarioId]
     )
+    produccionId = r.rows[0].id
   } else {
-    await client.query(
+    const r = await client.query(
       `insert into produccion_dia (fecha, sede_id, product_id, product_size_id, cantidad_producida, cantidad_a_stock, producido_por)
-       values ($1,$2,$3,$4,$5,$6,$7)`,
+       values ($1,$2,$3,$4,$5,$6,$7) returning id`,
       [input.fechaISO, input.sedeId, input.productId, sizeId, input.cantidadProducida, aVitrina, input.usuarioId]
     )
+    produccionId = r.rows[0].id
   }
 
   // Stock: solo si el producto tiene vitrina ese día y se produjo algo.
@@ -335,10 +339,23 @@ export async function marcarProducido(client: pg.PoolClient, tenantId: string, i
       [input.sedeId, input.productId, sizeId]
     )
     if (stock[0]) {
-      const conConteo = stock[0].cantidad !== null
-      const nueva = conConteo ? Math.max(0, Number(stock[0].cantidad) + (aVitrina - yaEnStock)) : null
-      await client.query(`update stock set disponible = true, cantidad = $2, actualizado_en = now() where id = $1`, [stock[0].id, nueva])
-      cantidadStock = nueva
+      await client.query(`update stock set disponible = true, actualizado_en = now() where id = $1`, [stock[0].id])
+      // Lo hecho para vitrina entra como producción (0062). Si se corrige lo producido hacia abajo, la diferencia sale como
+      // ajuste con su motivo (una «entrada de producción» negativa no existe).
+      const delta = aVitrina - yaEnStock
+      const m = await registrarMovimientoStock(client, {
+        sedeId: input.sedeId,
+        productId: input.productId,
+        productSizeId: sizeId,
+        tipo: delta > 0 ? 'entrada_produccion' : 'ajuste',
+        cantidad: delta,
+        motivo: delta > 0 ? null : 'corrección de lo producido',
+        destino: 'vitrina',
+        referenciaTipo: 'produccion',
+        referenciaId: produccionId,
+        usuarioId: input.usuarioId,
+      })
+      cantidadStock = m ? m.saldoDespues : stock[0].cantidad === null ? null : Number(stock[0].cantidad)
     } else {
       await client.query(`insert into stock (sede_id, product_id, product_size_id, disponible, cantidad) values ($1,$2,$3,true,null)`, [
         input.sedeId,

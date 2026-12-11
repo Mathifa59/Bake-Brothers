@@ -21,7 +21,7 @@ describe('perfiles del panel', () => {
   })
 
   it('cada perfil abre solo lo suyo (más Ajustes y Avisos)', () => {
-    expect(rutasDe(['caja'])).toEqual(['pedidos', 'stock', 'ajustes', 'avisos'])
+    expect(rutasDe(['caja'])).toEqual(['pedidos', 'nuevo-pedido', 'stock', 'ajustes', 'avisos'])
     expect(rutasDe(['venta_digital'])).toEqual(['pedidos', 'nuevo-pedido', 'clientes', 'conversaciones', 'ajustes', 'avisos'])
     expect(rutasDe(['ordenes'])).toEqual(['ordenes', 'unidades', 'ajustes', 'avisos'])
     expect(rutasDe(['produccion'])).toEqual(['produccion', 'ajustes', 'avisos'])

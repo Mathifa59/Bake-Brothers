@@ -10,7 +10,7 @@ import {
   ultimaOrdenMayorista,
   type ResultadoOrdenEquipo,
 } from '../services/ordenesEquipo.js'
-import { armarFilasMayoristas } from '@bakebrothers/domain'
+import { AREAS_PRODUCCION, armarFilasMayoristas, armarHojaProduccion, nombreDeArea, type AreaProduccion } from '@bakebrothers/domain'
 import { cargarAgendados, cargarEmpaqueMayorista, cargarPlanDelDia, marcarProducido } from '../services/planProduccionDia.js'
 import { hojaAgendadosPdf, hojaDelDiaPdf, hojaEmpaqueMayoristaPdf, hojaProduccionPdf } from '../services/hojasPdf.js'
 
@@ -95,6 +95,9 @@ const mayoristaSchema = z.object({
   empanadas: z.array(empanadaSchema).default([]),
   postres: z.array(postreSchema).default([]),
   nota: z.string().trim().nullish(),
+  // Total a mano mientras no haya precios de mayoristas, y el cobro si ya pagó (necesita el total).
+  total: z.number().positive().max(100000).nullish(),
+  cobro: z.object({ medio: z.enum(['yape', 'plin', 'transferencia', 'tarjeta', 'efectivo']) }).nullish(),
 })
 const rappiSchema = z.object({
   referenciaExterna: z.string().trim().min(1).max(60),
@@ -160,21 +163,29 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
   })
 
   // ——————————————————————————————————————————————————————————— hojas PDF ————
+  // `area` (opcional): la hoja de UNA área (la que pega cada equipo en su mesa). Sin área, el resumen completo.
+  const consultaHojaProduccion = consultaDia.extend({
+    area: z.enum(AREAS_PRODUCCION.map((a) => a.id) as [AreaProduccion, ...AreaProduccion[]]).optional(),
+  })
   app.get('/api/dashboard/produccion/hoja.pdf', produccion, async (req, reply) => {
-    const q = consultaDia.parse(req.query)
+    const q = consultaHojaProduccion.parse(req.query)
     const sede = resolverSede(req.operador!, q.sedeId, 'produccion')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
     const pdf = await withTenantTx(req.tenantId, async (client) => {
       const plan = await cargarPlanDelDia(client, req.tenantId, q.fecha, sede.sedeId)
-      return hojaProduccionPdf(plan.hoja, plan.criticos, {
+      const nombreArea = q.area ? nombreDeArea(q.area) : null
+      const hoja = q.area ? armarHojaProduccion(plan.lineas.filter((l) => l.area === q.area)) : plan.hoja
+      const criticos = nombreArea ? plan.criticos.filter((c) => c.area === nombreArea.toLowerCase()) : plan.criticos
+      return hojaProduccionPdf(hoja, criticos, {
         fecha: q.fecha,
         sede: await nombreDeSede(client, sede.sedeId),
         pagoPendiente: plan.pagoPendiente,
         sinAsignar: plan.sinAsignar,
+        area: nombreArea,
       })
     })
     reply.header('Content-Type', 'application/pdf')
-    reply.header('Content-Disposition', `inline; filename="hoja-produccion-${q.fecha}.pdf"`)
+    reply.header('Content-Disposition', `inline; filename="hoja-produccion-${q.area ? `${q.area}-` : ''}${q.fecha}.pdf"`)
     return reply.send(pdf)
   })
 
@@ -250,6 +261,9 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
         empanadas: body.empanadas,
         postres: body.postres,
         nota: body.nota,
+        total: body.total ?? null,
+        cobro: body.cobro ?? null,
+        usuarioId: req.operador!.id,
       })
     )
     await avisarOrdenNueva(req, r, 'Orden mayorista', `${body.fechaEntrega} · ${body.hora}${body.cliente.nombre ? ` · ${body.cliente.nombre}` : ''}`)

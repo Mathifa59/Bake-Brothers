@@ -48,9 +48,9 @@ interface RutaPrueba {
 }
 
 const RUTAS: RutaPrueba[] = [
-  // Nuevo pedido
-  { nombre: 'Nuevo pedido', metodo: 'POST', url: '/api/dashboard/orders', permitidos: ['venta_digital', 'empleado_temporal'] },
-  { nombre: 'Comprobante del pedido', metodo: 'GET', url: '/api/dashboard/orders/BB-1/comprobante.pdf', permitidos: ['venta_digital', 'empleado_temporal'] },
+  // Nuevo pedido (venta tipo caja): Caja también vende, en su local (Entrega B)
+  { nombre: 'Nuevo pedido', metodo: 'POST', url: '/api/dashboard/orders', permitidos: ['venta_digital', 'caja', 'empleado_temporal'] },
+  { nombre: 'Comprobante del pedido', metodo: 'GET', url: '/api/dashboard/orders/BB-1/comprobante.pdf', permitidos: ['venta_digital', 'caja', 'empleado_temporal'] },
   // Conversaciones
   { nombre: 'Responder una conversación', metodo: 'POST', url: `/api/dashboard/conversaciones/${UUID}/responder`, permitidos: ['venta_digital', 'empleado_temporal'] },
   { nombre: 'Plantillas de una conversación', metodo: 'GET', url: `/api/dashboard/conversaciones/${UUID}/plantillas`, permitidos: ['venta_digital', 'empleado_temporal'] },

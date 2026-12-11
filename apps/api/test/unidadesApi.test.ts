@@ -302,6 +302,16 @@ describe.skipIf(!hayBaseDeDatosReal)('Unidades de negocio', () => {
       expect(mas.statusCode).toBe(409)
       expect(j(mas).error).toBe('DEVUELVE_MAS_DE_LO_QUE_SALIO')
       expect(await stockDe(sede, empanada.id, null)).toBe(37)
+      // Movimientos con su tipo real: salió a la ruta y volvió (devolución), ligados a la salida.
+      const mov = await admin.query(
+        `select tipo, cantidad, destino from stock_movimientos where referencia_tipo = 'salida_unidad' and referencia_id = $1 order by creado_en, cantidad`,
+        [id]
+      )
+      expect(mov.rows).toEqual([
+        { tipo: 'traslado_salida', cantidad: -20, destino: 'ruta' },
+        { tipo: 'devolucion', cantidad: 5, destino: 'ruta' },
+        { tipo: 'devolucion', cantidad: 2, destino: 'ruta' },
+      ])
     })
 
     it('no se anota devolución de una salida que no salió', async () => {

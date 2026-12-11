@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, History } from 'lucide-react'
+import { CheckCircle2, Repeat } from 'lucide-react'
 import { registrarOrdenMayorista, ultimaOrdenMayorista } from '../../lib/apiClient'
 import { aOpcionDeHora, mensajeDeError, saborCorto } from '../../utils/ordenes'
 import Stepper from './Stepper'
@@ -7,6 +7,7 @@ import ListaProductos from './ListaProductos'
 import SelectorHora from './SelectorHora'
 import BarraRegistrar from './BarraRegistrar'
 import { CORTE_TEXTO } from '@bakebrothers/domain'
+import { MEDIOS } from '../caja/TicketCaja'
 
 const TAMANOS = ['Mediana', 'Grande']
 const clave = (id, tamano) => `${id}|${tamano}`
@@ -24,6 +25,12 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
   const [cant, setCant] = useState({})
   const [lineasPostres, setLineasPostres] = useState([])
   const [nota, setNota] = useState('')
+  // Lo que se cargó con «Repetir pedido habitual»: lo que cambie respecto a esto se marca en otro color.
+  const [base, setBase] = useState(null)
+  // Venta y cobro en la orden: total a mano (mientras no haya precios de mayoristas) y si ya pagó.
+  const [totalTexto, setTotalTexto] = useState('')
+  const [pagado, setPagado] = useState(false)
+  const [medio, setMedio] = useState('transferencia')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
   const [aviso, setAviso] = useState(null)
@@ -48,6 +55,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
     setClienteId(id)
     setAviso(null)
     setError(null)
+    setBase(null)
     const c = mayoristas.find((x) => x.id === id)
     if (c) {
       if (c.tamano_habitual) setTamano(c.tamano_habitual)
@@ -73,13 +81,18 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
       setTamano(conteo.Grande > conteo.Mediana ? 'Grande' : 'Mediana')
       const porId = new Map(postres.map((p) => [p.id, p]))
       setLineasPostres(u.postres.map((p) => ({ productoId: p.productoId, nombre: porId.get(p.productoId)?.nombre ?? 'Producto', tamano: p.tamano, cantidad: p.cantidad })))
-      setAviso(`Cargado de la orden ${u.numero}. Cambia lo que haga falta y registra.`)
+      setBase({ cant: nuevo, hora: u.hora ? aOpcionDeHora(u.hora) : null, postres: u.postres.length })
+      setAviso(`Cargado de la orden ${u.numero}. Lo que cambies se marca en naranja.`)
     } catch (err) {
       setError(mensajeDeError(err))
     }
   }
 
-  const listo = (clienteId && (clienteId !== 'nuevo' || nombreNuevo.trim())) && hora.trim() && (total > 0 || lineasPostres.length > 0)
+  const totalManual = totalTexto.trim() ? Number(totalTexto.replace(',', '.')) : null
+  const totalValido = totalManual === null || (Number.isFinite(totalManual) && totalManual > 0)
+  const listo =
+    clienteId && (clienteId !== 'nuevo' || nombreNuevo.trim()) && hora.trim() && (total > 0 || lineasPostres.length > 0) && totalValido && (!pagado || totalManual !== null)
+  const cambio = (k) => base && (cant[k] ?? 0) !== (base.cant[k] ?? 0)
 
   const enviar = async (e) => {
     e.preventDefault()
@@ -101,8 +114,10 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         empanadas: empanadasOrden,
         postres: lineasPostres.map((l) => ({ productoId: l.productoId, tamano: l.tamano, cantidad: l.cantidad })),
         nota: nota.trim() || null,
+        ...(totalManual !== null ? { total: totalManual } : {}),
+        ...(pagado && totalManual !== null ? { cobro: { medio } } : {}),
       })
-      setHecho({ numero: r.numero, fueraDeCorte: r.corte?.fueraDeCorte, cliente: cliente?.nombre ?? nombreNuevo.trim() })
+      setHecho({ numero: r.numero, fueraDeCorte: r.corte?.fueraDeCorte, cliente: cliente?.nombre ?? nombreNuevo.trim(), total: totalManual, pagado: pagado && totalManual !== null })
       onRegistrada?.()
     } catch (err) {
       setError(mensajeDeError(err))
@@ -119,6 +134,9 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
     setLineasPostres([])
     setNota('')
     setAviso(null)
+    setBase(null)
+    setTotalTexto('')
+    setPagado(false)
   }
 
   if (hecho) {
@@ -126,7 +144,9 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
       <div className="rounded-2xl border border-borde bg-hueso p-5 text-center">
         <CheckCircle2 className="mx-auto text-ok" size={36} aria-hidden="true" />
         <p className="mt-2 text-lg font-bold">Orden {hecho.numero} registrada</p>
-        <p className="mt-1 text-sm text-gris">{hecho.cliente} · el total queda por cotizar.</p>
+        <p className="mt-1 text-sm text-gris">
+          {hecho.cliente} · {hecho.total ? `S/ ${hecho.total.toFixed(2)} · ${hecho.pagado ? 'pagado' : 'por cobrar'}` : 'el total queda por cotizar'}.
+        </p>
         {hecho.fueraDeCorte && (
           <p className="mt-3 rounded-xl bg-acento-suave px-3 py-2 text-sm font-semibold text-acento-oscuro">
             Se registró fuera de corte: producción lo verá marcado.
@@ -182,10 +202,10 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
           <button
             type="button"
             onClick={repetirAnterior}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-tinta text-sm font-semibold text-tinta"
+            className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-acento-oscuro text-base font-bold text-white shadow-md shadow-acento/25 transition hover:brightness-110 active:scale-[0.99]"
           >
-            <History size={16} aria-hidden="true" />
-            Repetir el anterior
+            <Repeat size={18} aria-hidden="true" />
+            Repetir pedido habitual
           </button>
         )}
         {aviso && (
@@ -200,7 +220,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
           <label className="mb-1 block text-sm font-semibold" htmlFor="may-hora">
             Hora de despacho
           </label>
-          <SelectorHora id="may-hora" value={hora} onChange={setHora} />
+          <SelectorHora id="may-hora" value={hora} onChange={setHora} className={base?.hora && base.hora !== hora ? 'border-acento bg-acento-suave font-semibold text-acento-oscuro' : ''} />
         </div>
         <div>
           <span className="mb-1 block text-sm font-semibold">Tamaño</span>
@@ -239,8 +259,11 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         {/* Desde tablet los sabores van en columnas: se ven todos a la vez sin desperdiciar el ancho. */}
         <ul className="grid gap-px overflow-hidden rounded-2xl border border-borde bg-borde md:grid-cols-2 xl:grid-cols-3">
           {empanadas.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-2 bg-hueso px-3 py-2">
-              <span className="min-w-0 text-[15px] font-medium leading-snug">{saborCorto(p.nombre)}</span>
+            <li key={p.id} className={`flex items-center justify-between gap-2 px-3 py-2 transition-colors ${cambio(clave(p.id, tamano)) ? 'bg-acento-suave' : 'bg-hueso'}`}>
+              <span className={`min-w-0 text-[15px] leading-snug ${cambio(clave(p.id, tamano)) ? 'font-bold text-acento-oscuro' : 'font-medium'}`}>
+                {saborCorto(p.nombre)}
+                {cambio(clave(p.id, tamano)) && <span className="ml-1.5 text-xs font-semibold">(antes {base.cant[clave(p.id, tamano)] ?? 0})</span>}
+              </span>
               <Stepper
                 valor={cant[clave(p.id, tamano)] ?? 0}
                 onCambio={(n) => setCant((c) => ({ ...c, [clave(p.id, tamano)]: n }))}
@@ -261,6 +284,60 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         lineas={lineasPostres}
         onCambio={setLineasPostres}
       />
+
+      <div className="rounded-2xl border border-borde bg-hueso p-3.5">
+        <h3 className="text-sm font-semibold">Venta y cobro</h3>
+        <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-start">
+          <label className="block text-xs font-semibold text-gris" htmlFor="may-total">
+            Total (S/)
+            <input
+              id="may-total"
+              value={totalTexto}
+              onChange={(e) => setTotalTexto(e.target.value.replace(/[^\d.,]/g, ''))}
+              inputMode="decimal"
+              placeholder="Por cotizar"
+              className={`mt-1 h-12 w-full rounded-xl border bg-white px-3 text-base text-tinta outline-none focus:border-acento ${totalValido ? 'border-borde' : 'border-red-400'}`}
+            />
+            <span className="mt-1 block font-normal">Escríbelo a mano mientras no haya precios de mayoristas.</span>
+          </label>
+          <div>
+            <div role="radiogroup" aria-label="Pago" className="grid h-12 grid-cols-2 gap-1 rounded-xl bg-borde/60 p-1">
+              {[
+                [false, 'Por cobrar'],
+                [true, 'Pagado'],
+              ].map(([valor, texto]) => (
+                <button
+                  key={texto}
+                  type="button"
+                  role="radio"
+                  aria-checked={pagado === valor}
+                  onClick={() => setPagado(valor)}
+                  className={`rounded-lg text-sm font-bold transition-colors ${pagado === valor ? 'bg-tinta text-white' : 'text-gris'}`}
+                >
+                  {texto}
+                </button>
+              ))}
+            </div>
+            {pagado && (
+              <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Medio de pago">
+                {MEDIOS.map(([v, t]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={medio === v}
+                    onClick={() => setMedio(v)}
+                    className={`rounded-full px-3 py-1.5 text-sm font-semibold ${medio === v ? 'bg-acento-oscuro text-white' : 'border border-borde bg-white'}`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+            {pagado && totalManual === null && <p className="mt-1.5 text-xs font-semibold text-acento-oscuro">Para marcarla pagada escribe el total.</p>}
+          </div>
+        </div>
+      </div>
 
       <div>
         <label className="mb-1 block text-sm font-semibold" htmlFor="may-nota">
@@ -283,7 +360,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         deshabilitado={!listo || enviando}
         texto={enviando ? 'Registrando…' : 'Registrar orden'}
         destino={destino}
-        resumen={total > 0 || lineasPostres.length > 0 ? `${total > 0 ? `${total} ${total === 1 ? 'empanada' : 'empanadas'}` : ''}${total > 0 && lineasPostres.length > 0 ? ' · ' : ''}${lineasPostres.length > 0 ? `${lineasPostres.length} postre(s)` : ''} · total por cotizar` : 'El total queda por cotizar.'}
+        resumen={total > 0 || lineasPostres.length > 0 ? `${total > 0 ? `${total} ${total === 1 ? 'empanada' : 'empanadas'}` : ''}${total > 0 && lineasPostres.length > 0 ? ' · ' : ''}${lineasPostres.length > 0 ? `${lineasPostres.length} postre(s)` : ''} · ${totalManual ? `S/ ${totalManual.toFixed(2)}${pagado ? ' pagado' : ''}` : 'total por cotizar'}` : 'El total queda por cotizar.'}
       />
     </form>
   )

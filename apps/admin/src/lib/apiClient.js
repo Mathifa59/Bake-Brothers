@@ -332,3 +332,28 @@ export async function enviarAdjuntoConversacion(conversacionId, archivo, pie = '
 
 /** Espacio usado en Supabase (archivos y base) frente al límite del plan. Solo Administración. */
 export const usoAlmacenamiento = () => llamarApi('/api/dashboard/almacenamiento')
+
+// ——— Venta tipo caja (Entrega B) ———
+
+/** ¿Está Mifact configurado para la razón social de este local (recojo/mostrador) y para delivery? */
+export const documentosDeCaja = (sedeId) =>
+  llamarApi(`/api/dashboard/caja/documentos${sedeId ? `?sedeId=${encodeURIComponent(sedeId)}` : ''}`)
+
+/** Cobra un pedido ya registrado (orden de mayorista o encargo por cobrar). `total` solo si aún no tiene precio. */
+export const cobrarPedido = (numero, { medio, monto, total }) =>
+  llamarApi(`/api/dashboard/orders/${encodeURIComponent(numero)}/cobros`, { method: 'POST', body: { medio, monto, total } })
+
+/** «Comprobante pendiente · Reintentar» desde la venta. */
+export const reintentarComprobanteDeVenta = (numero, tipo, comprobanteId) =>
+  llamarApi(`/api/dashboard/orders/${encodeURIComponent(numero)}/comprobante`, { method: 'POST', body: { tipo, comprobanteId } })
+
+/** Trae un PDF autenticado como URL local (para mostrarlo dentro del panel: vista previa, imprimir, descargar). */
+export async function urlDePdf(path) {
+  const res = await pedirConAuth(path)
+  if (!res.ok) throw new Error(`No se pudo generar el PDF (${res.status})`)
+  return URL.createObjectURL(await res.blob())
+}
+
+/** { numero: cobrado } de los pedidos de un día (para «Pagado / Por cobrar» en Órdenes). */
+export const cobradoDelDia = (fecha, sedeId) =>
+  llamarApi(`/api/dashboard/orders/cobrado?fecha=${encodeURIComponent(fecha)}${sedeId ? `&sedeId=${encodeURIComponent(sedeId)}` : ''}`)
