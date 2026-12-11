@@ -1,0 +1,177 @@
+import type pg from 'pg'
+import { minutosDelDia } from '@bakebrothers/domain'
+import { registrarMovimientoStock } from './movimientosStock.js'
+
+/**
+ * Reservas de encargos (0065, Entrega C punto 6).
+ *
+ * Al cargar la producción del día se aparta, de lo producido, lo de cada encargo de esa fecha y local con un
+ * movimiento `reserva` ligado a su pedido. Para vender (y para el bot) queda `stock.cantidad − stock.reservado`.
+ * Entregar el encargo convierte la reserva en venta y anularlo la libera: eso lo hace la base (trigger de 0065), venga
+ * de donde venga el cambio de estado.
+ *
+ * Solo se reservan los encargos que todavía no salieron (confirmado, pagado, en preparación, listo). Se reservan en el
+ * orden de su hora de entrega; si lo producido no alcanza para todos, los últimos quedan sin reservar (y la pantalla lo
+ * dice). Reservar dos veces no duplica: cada pedido solo recibe lo que le falta.
+ */
+
+const ESTADOS_RESERVABLES = ['confirmed', 'paid', 'in_production', 'out_for_delivery']
+
+export interface Sku {
+  sedeId: string
+  productId: string
+  sizeId: string | null
+}
+
+interface EncargoPendiente {
+  orderId: string
+  numero: string
+  hora: string | null
+  falta: number
+}
+
+/** Encargos del día y local que llevan este producto, con lo que todavía les falta reservar. */
+async function encargosPendientes(client: pg.PoolClient, fechaISO: string, sku: Sku): Promise<EncargoPendiente[]> {
+  const { rows } = await client.query<{ order_id: string; numero: string; hora: string | null; pide: number; reservado: number }>(
+    `select o.id as order_id, o.numero, o.horario_entrega as hora, l.cantidad::int as pide,
+            coalesce((select sum(m.cantidad) from stock_movimientos m
+                       where m.order_id = o.id and m.tipo in ('reserva','liberacion')
+                         and m.product_id = l.product_id and m.product_size_id is not distinct from l.product_size_id), 0)::int as reservado
+       from orders o
+       cross join lateral pedido_lineas_stock(o.id) l
+      where o.fecha_entrega = $1 and o.sede_id = $2 and o.estado = any($3)
+        and l.product_id = $4 and l.product_size_id is not distinct from $5`,
+    [fechaISO, sku.sedeId, ESTADOS_RESERVABLES, sku.productId, sku.sizeId]
+  )
+  return rows
+    .map((r) => ({ orderId: r.order_id, numero: r.numero, hora: r.hora, falta: r.pide - r.reservado }))
+    .filter((r) => r.falta > 0)
+    .sort((a, b) => (minutosDelDia(a.hora ?? '') ?? 9999) - (minutosDelDia(b.hora ?? '') ?? 9999) || a.numero.localeCompare(b.numero))
+}
+
+/** Lo que se puede apartar o vender ahora: saldo − reservado (null = la fila no lleva conteo). */
+async function libre(client: pg.PoolClient, sku: Sku): Promise<number | null> {
+  const { rows } = await client.query<{ cantidad: number | null; reservado: number }>(
+    `select cantidad, reservado from stock where sede_id = $1 and product_id = $2 and product_size_id is not distinct from $3`,
+    [sku.sedeId, sku.productId, sku.sizeId]
+  )
+  const f = rows[0]
+  if (!f || f.cantidad === null) return null
+  return Math.max(0, Number(f.cantidad) - Number(f.reservado))
+}
+
+export interface ResultadoReservar {
+  reservados: { numero: string; cantidad: number }[]
+  /** Encargos que quedaron sin reservar (o a medias) porque lo producido no alcanzó. */
+  sinReservar: { numero: string; falta: number }[]
+}
+
+/** Aparta lo de cada encargo del día con lo que hay libre en stock. */
+export async function reservarEncargos(client: pg.PoolClient, fechaISO: string, sku: Sku, usuarioId: string | null): Promise<ResultadoReservar> {
+  const res: ResultadoReservar = { reservados: [], sinReservar: [] }
+  let disponible = await libre(client, sku)
+  if (disponible === null) return res
+  for (const e of await encargosPendientes(client, fechaISO, sku)) {
+    const n = Math.min(e.falta, disponible)
+    if (n > 0) {
+      await registrarMovimientoStock(client, {
+        ...sku,
+        productSizeId: sku.sizeId,
+        tipo: 'reserva',
+        cantidad: n,
+        orderId: e.orderId,
+        motivo: 'encargo del día',
+        usuarioId,
+      })
+      disponible -= n
+      res.reservados.push({ numero: e.numero, cantidad: n })
+    }
+    if (n < e.falta) res.sinReservar.push({ numero: e.numero, falta: e.falta - n })
+  }
+  return res
+}
+
+export interface EstadoReservaSku {
+  productId: string
+  sizeId: string | null
+  /** Conteo del local (null = sin conteo). */
+  saldo: number | null
+  /** Apartado para los encargos de ESTE día (pedidos de la fecha + ajustes hechos sobre su producción). */
+  reservadosDelDia: number
+  /** Para vender ahora: saldo − todo lo reservado (de cualquier día). null = sin conteo. */
+  paraVender: number | null
+}
+
+/** Producidos · reservados · para vender, por producto del día en un local. */
+export async function estadoReservasDelDia(client: pg.PoolClient, fechaISO: string, sedeId: string): Promise<EstadoReservaSku[]> {
+  const { rows } = await client.query(
+    `with movs as (
+       select m.product_id, m.product_size_id, m.cantidad
+         from stock_movimientos m
+         left join orders o on o.id = m.order_id
+         left join produccion_dia pd on m.referencia_tipo = 'produccion' and pd.id = m.referencia_id
+        where m.sede_id = $2 and m.tipo in ('reserva', 'liberacion') and (o.fecha_entrega = $1 or pd.fecha = $1)),
+     skus as (
+       select product_id, product_size_id from produccion_dia where fecha = $1 and sede_id = $2
+       union
+       select product_id, product_size_id from movs)
+     select k.product_id, k.product_size_id, s.cantidad, coalesce(s.reservado, 0) as reservado,
+            coalesce((select sum(v.cantidad) from movs v
+                       where v.product_id = k.product_id and v.product_size_id is not distinct from k.product_size_id), 0)::int as del_dia
+       from skus k
+       left join stock s on s.sede_id = $2 and s.product_id = k.product_id and s.product_size_id is not distinct from k.product_size_id`,
+    [fechaISO, sedeId]
+  )
+  return rows.map((r) => ({
+    productId: r.product_id,
+    sizeId: r.product_size_id,
+    saldo: r.cantidad === null ? null : Number(r.cantidad),
+    reservadosDelDia: Math.max(0, Number(r.del_dia)),
+    paraVender: r.cantidad === null ? null : Math.max(0, Number(r.cantidad) - Number(r.reservado)),
+  }))
+}
+
+export type ResultadoAjuste =
+  | { ok: true; reservadosDelDia: number; paraVender: number | null }
+  | { ok: false; error: 'NO_PRODUCIDO' | 'SIN_CONTEO' | 'NO_ALCANZA'; detalle?: Record<string, unknown> }
+
+/**
+ * «Ajustar»: deja lo reservado del día en `nueva` («hoy separo 18, no 20»), con motivo. Queda como movimiento
+ * `reserva` o `liberacion` ligado a la producción de ese día. Solo después de marcar lo producido.
+ */
+export async function ajustarReserva(
+  client: pg.PoolClient,
+  input: { fechaISO: string; sku: Sku; nueva: number; motivo: string; usuarioId: string | null }
+): Promise<ResultadoAjuste> {
+  const { sku } = input
+  const { rows: prod } = await client.query<{ id: string }>(
+    `select id from produccion_dia where fecha = $1 and sede_id = $2 and product_id = $3 and product_size_id is not distinct from $4`,
+    [input.fechaISO, sku.sedeId, sku.productId, sku.sizeId]
+  )
+  if (!prod[0]) return { ok: false, error: 'NO_PRODUCIDO' }
+  const estado = (await estadoReservasDelDia(client, input.fechaISO, sku.sedeId)).find(
+    (e) => e.productId === sku.productId && e.sizeId === sku.sizeId
+  )
+  if (!estado || estado.saldo === null) return { ok: false, error: 'SIN_CONTEO' }
+  const delta = input.nueva - estado.reservadosDelDia
+  if (delta > 0 && delta > (estado.paraVender ?? 0)) {
+    return { ok: false, error: 'NO_ALCANZA', detalle: { paraVender: estado.paraVender } }
+  }
+  if (delta !== 0) {
+    await registrarMovimientoStock(client, {
+      sedeId: sku.sedeId,
+      productId: sku.productId,
+      productSizeId: sku.sizeId,
+      tipo: delta > 0 ? 'reserva' : 'liberacion',
+      cantidad: delta,
+      motivo: input.motivo,
+      referenciaTipo: 'produccion',
+      referenciaId: prod[0].id,
+      usuarioId: input.usuarioId,
+    })
+  }
+  const despues = (await estadoReservasDelDia(client, input.fechaISO, sku.sedeId)).find(
+    (e) => e.productId === sku.productId && e.sizeId === sku.sizeId
+  )
+  return { ok: true, reservadosDelDia: despues?.reservadosDelDia ?? input.nueva, paraVender: despues?.paraVender ?? null }
+}

@@ -11,6 +11,7 @@ import {
 import { validarYValorizarItemsTienda, type ItemTiendaInput } from './pedidosTienda.js'
 import { validarItemsCatering, type ItemCateringInput } from './pedidosCatering.js'
 import { validarItemsCombo, type ItemComboInput } from './pedidosCombos.js'
+import { turnoAbiertoDe } from './caja.js'
 import { registrarMovimientoStock } from './movimientosStock.js'
 
 /** Nombre del cliente de mostrador cuando no se identifica a nadie («cliente varios»). */
@@ -96,6 +97,8 @@ export interface CrearPedidoDashboardInput {
   tipoDocumento?: TipoDocumento
   /** Quién registra (queda en el cobro y en los movimientos de stock). */
   usuarioId?: string | null
+  /** true = la cuenta solo cobra con la caja de su local abierta (perfil Caja). Lo decide la ruta. */
+  exigeCajaAbierta?: boolean
 }
 
 export type ResultadoCrearPedidoDashboard =
@@ -111,6 +114,8 @@ export type ResultadoCrearPedidoDashboard =
       tipoDocumento: TipoDocumento
       /** Cobro registrado (si se marcó pagado). */
       cobrado: number
+      /** El cobro quedó sin turno de caja (no había caja abierta en el local): se avisa. */
+      sinTurno: boolean
       /** Salidas de stock que no alcanzaron (el conteo quedó en 0). */
       faltantes: { producto: string; tamano: string | null; faltante: number }[]
     }
@@ -131,6 +136,12 @@ export async function crearPedidoDashboard(
   tenantId: string,
   input: CrearPedidoDashboardInput
 ): Promise<ResultadoCrearPedidoDashboard> {
+  // Caja cobra con su caja abierta: el cobro queda ligado al turno. Sin caja abierta, Caja no puede cobrar
+  // (Administración y los demás sí: el cobro queda sin turno y la respuesta lo avisa).
+  const cobraAhora = Boolean(input.yaPago) && !input.canje
+  const turnoId = cobraAhora || input.seLlevaAhora ? await turnoAbiertoDe(client, input.sedeId) : null
+  if (cobraAhora && input.exigeCajaAbierta && !turnoId) return { ok: false, error: 'CAJA_CERRADA' }
+
   if (input.items.length === 0) {
     return { ok: false, error: 'SIN_ITEMS' }
   }
@@ -258,9 +269,9 @@ export async function crearPedidoDashboard(
   let cobrado = 0
   if (yaPago && total > 0) {
     await client.query(
-      `insert into cobros (tenant_id, order_id, medio, monto, creado_por)
-       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text))`,
-      [tenantId, orderId, metodoPago, total, input.usuarioId ?? null]
+      `insert into cobros (tenant_id, order_id, medio, monto, creado_por, caja_turno_id)
+       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text), $6)`,
+      [tenantId, orderId, metodoPago, total, input.usuarioId ?? null, turnoId]
     )
     cobrado = total
   }
@@ -277,6 +288,7 @@ export async function crearPedidoDashboard(
         tipo: esCanje ? 'canje' : 'venta',
         cantidad: -linea.cantidad,
         orderId,
+        cajaTurnoId: turnoId,
         usuarioId: input.usuarioId ?? null,
       })
       if (m?.faltante) faltantes.push({ producto: linea.nombre, tamano: linea.tamano, faltante: m.faltante })
@@ -294,6 +306,7 @@ export async function crearPedidoDashboard(
     tipoPedido: esCanje ? 'canje' : 'venta',
     tipoDocumento: esCanje ? 'interna' : tipoDocumento,
     cobrado,
+    sinTurno: cobrado > 0 && !turnoId,
     faltantes,
   }
 }
@@ -321,8 +334,10 @@ async function lineasDeStock(
       fuera.push({ productId: it.productId, sizeId, cantidad: it.cantidad, nombre: it.nombreProducto, tamano: it.tamano ?? null })
     } else if (it.comboId) {
       const { rows } = await client.query<{ product_id: string; product_size_id: string | null; cantidad: number; nombre: string; tamano: string | null }>(
+        // Un combo que admite cambios no aporta su composición: lo elegido viene como línea de producto.
         `select ci.product_id, ci.product_size_id, ci.cantidad, p.nombre, ps.tamano
-           from combo_items ci join products p on p.id = ci.product_id left join product_sizes ps on ps.id = ci.product_size_id
+           from combo_items ci join combos co on co.id = ci.combo_id and not co.permite_cambios
+           join products p on p.id = ci.product_id left join product_sizes ps on ps.id = ci.product_size_id
           where ci.combo_id = $1`,
         [it.comboId]
       )

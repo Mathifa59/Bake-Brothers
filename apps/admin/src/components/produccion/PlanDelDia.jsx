@@ -5,13 +5,13 @@ import { AREAS_PRODUCCION, fechaLimaISO, nombreDeArea, sumarDiasISO } from '@bak
 import { useAuth } from '../../context/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { useAhora, useDatosVivos } from '../../lib/datos'
-import { marcarProducido, traerPlanDelDia } from '../../lib/apiClient'
+import { ajustarReserva, marcarProducido, traerPlanDelDia } from '../../lib/apiClient'
 import HojaDelDiaBarra from '../ordenes/HojaDelDia'
 import { fechaCorta } from '../../utils/formato'
 import { mensajeDeError } from '../../utils/ordenes'
 import { Cargando, ErrorCarga, Pill, Tarjeta } from '../bakeos/ui'
 
-function LineaPlan({ linea, puedeMarcar, motivoNoPuede, onMarcar, guardando }) {
+function LineaPlan({ linea, reserva, puedeMarcar, motivoNoPuede, onMarcar, onAjustar, guardando }) {
   const [otra, setOtra] = useState(false)
   const [cantidad, setCantidad] = useState(String(linea.total))
   const producida = linea.producida
@@ -97,15 +97,98 @@ function LineaPlan({ linea, puedeMarcar, motivoNoPuede, onMarcar, guardando }) {
           ) : (
             <p className="text-xs text-gris">{motivoNoPuede}</p>
           )}
+          {producida !== null && !otra && reserva && (
+            <ReservaLinea reserva={reserva} producida={producida} puedeAjustar={puedeMarcar} onAjustar={(n, motivo) => onAjustar(linea, n, motivo)} />
+          )}
         </div>
       )}
     </li>
   )
 }
 
+/** «50 producidos · 20 reservados · 30 para vender · Ajustar»: lo de los encargos queda apartado del stock. */
+function ReservaLinea({ reserva, producida, puedeAjustar, onAjustar }) {
+  const [abierto, setAbierto] = useState(false)
+  const [n, setN] = useState(String(reserva.reservados))
+  const [motivo, setMotivo] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const motivoOk = motivo.trim().length >= 3
+  const guardar = async () => {
+    setEnviando(true)
+    const ok = await onAjustar(Number(n), motivo.trim())
+    setEnviando(false)
+    if (ok) {
+      setAbierto(false)
+      setMotivo('')
+    }
+  }
+  return (
+    <div className="mt-2 rounded-xl bg-crema/70 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px]">
+        <span className="tabular-nums">
+          <b>{producida}</b> producidos
+        </span>
+        <span aria-hidden="true" className="text-gris">·</span>
+        <span className="tabular-nums">
+          <b>{reserva.reservados}</b> reservados
+        </span>
+        <span aria-hidden="true" className="text-gris">·</span>
+        <span className="tabular-nums font-semibold text-ok">
+          {reserva.paraVender === null ? 'sin conteo' : `${reserva.paraVender} para vender`}
+        </span>
+        {puedeAjustar && !abierto && (
+          <button type="button" onClick={() => setAbierto(true)} className="ml-auto h-8 rounded-lg px-2 text-xs font-semibold text-acento-oscuro underline-offset-2 hover:underline">
+            Ajustar
+          </button>
+        )}
+      </div>
+      {abierto && (
+        <div className="mt-2 space-y-2">
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-gris" htmlFor={`res-${reserva.productId}-${reserva.tamano ?? ''}`}>
+              Reservar
+            </label>
+            <input
+              id={`res-${reserva.productId}-${reserva.tamano ?? ''}`}
+              type="number"
+              inputMode="numeric"
+              min="0"
+              value={n}
+              onChange={(e) => setN(e.target.value)}
+              className="h-10 w-20 rounded-xl border border-borde bg-hueso text-center text-base font-bold outline-none focus:border-acento"
+            />
+          </div>
+          <input
+            type="text"
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Motivo (obligatorio): ej. el cliente cambió a 18"
+            aria-label="Motivo del ajuste"
+            className="h-10 w-full rounded-xl border border-borde bg-hueso px-3 text-sm outline-none focus:border-acento"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!motivoOk || enviando || n === ''}
+              onClick={guardar}
+              className="h-10 flex-1 rounded-xl bg-tinta text-sm font-semibold text-white disabled:opacity-40"
+            >
+              {enviando ? 'Guardando…' : 'Guardar ajuste'}
+            </button>
+            <button type="button" onClick={() => setAbierto(false)} className="h-10 rounded-xl border border-borde px-3 text-sm text-gris">
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
  * Plan del día: lo que se produce POR PEDIDO (órdenes, encargos, Rappi, catering, tienda) más lo que se produce PARA
- * VITRINA (plan fijo por sede). Al marcar un producto como producido, el stock de esa sede queda disponible.
+ * VITRINA (plan fijo por sede). Al marcar un producto como producido entra al stock de esa sede y se apartan los
+ * encargos del día: «producidos · reservados · para vender · Ajustar».
  */
 export default function PlanDelDia() {
   const { perfil } = useAuth()
@@ -153,6 +236,19 @@ export default function PlanDelDia() {
       setGuardando(null)
     }
   }
+
+  const ajustar = async (linea, reservados, motivo) => {
+    setErrorAccion(null)
+    try {
+      await ajustarReserva({ fecha, ...(esAdmin ? { sedeId } : {}), productId: linea.productId, tamano: linea.tamano, reservados, motivo })
+      recargar()
+      return true
+    } catch (err) {
+      setErrorAccion(mensajeDeError(err))
+      return false
+    }
+  }
+  const reservaDe = (l) => (plan?.reservas ?? []).find((r) => r.productId === l.productId && (r.tamano ?? null) === (l.tamano ?? null))
 
   // La hoja del día (todas las órdenes en un PDF) es la principal; el resumen y la hoja de cada área van en «Más».
   const parciales = [
@@ -272,6 +368,8 @@ export default function PlanDelDia() {
                     <LineaPlan
                       key={l.clave}
                       linea={l}
+                      reserva={reservaDe(l)}
+                      onAjustar={ajustar}
                       puedeMarcar={puedeMarcar}
                       motivoNoPuede={motivoNoPuede}
                       onMarcar={marcar}

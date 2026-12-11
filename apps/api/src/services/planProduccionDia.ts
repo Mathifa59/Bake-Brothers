@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import { registrarMovimientoStock } from './movimientosStock.js'
+import { estadoReservasDelDia, reservarEncargos, type ResultadoReservar } from './reservas.js'
 import {
   ESTADOS_EN_PLAN,
   armarAgendados,
@@ -44,6 +45,8 @@ export interface PlanDelDia {
   sinAsignar: number
   /** Combos que permiten cambios, vendidos sin detalle de qué eligió el cliente: no se pueden expandir. */
   combosSinDetalle: number
+  /** Con un local: por producto ya producido, lo apartado para los encargos del día y lo que queda para vender. */
+  reservas: { productId: string; tamano: string | null; saldo: number | null; reservados: number; paraVender: number | null }[]
 }
 
 interface FilaDemanda {
@@ -242,7 +245,24 @@ export async function cargarPlanDelDia(
   )
 
   const lineas = armarPlanDelDia(fechaISO, demanda, vitrina, producidos)
+  let reservas: PlanDelDia['reservas'] = []
+  if (sedeId) {
+    const estado = await estadoReservasDelDia(client, fechaISO, sedeId)
+    const ids = estado.map((e) => e.sizeId).filter((x): x is string => Boolean(x))
+    const { rows: tam } = ids.length
+      ? await client.query<{ id: string; tamano: string }>(`select id, tamano from product_sizes where id = any($1::uuid[])`, [ids])
+      : { rows: [] as { id: string; tamano: string }[] }
+    const etiqueta = new Map(tam.map((t) => [t.id, t.tamano]))
+    reservas = estado.map((e) => ({
+      productId: e.productId,
+      tamano: e.sizeId ? (etiqueta.get(e.sizeId) ?? null) : null,
+      saldo: e.saldo,
+      reservados: e.reservadosDelDia,
+      paraVender: e.paraVender,
+    }))
+  }
   return {
+    reservas,
     fecha: fechaISO,
     sedeId,
     lineas,
@@ -277,14 +297,19 @@ export type ResultadoProducido =
       stockActualizado: boolean
       /** Conteo del stock después de marcar (null = sin conteo exacto). */
       cantidadStock: number | null
+      /** Apartado para los encargos de ese día. */
+      reservadosDelDia: number
+      /** Saldo − reservado (null = sin conteo). */
+      paraVender: number | null
+      reservas: ResultadoReservar
     }
   | { ok: false; error: string }
 
 /**
- * Marca un producto del plan como producido. Si el producto tiene vitrina ese día, el stock de la sede queda
- * DISPONIBLE y, si esa fila lleva conteo, se le suma lo que se hizo para vitrina. El conteo exacto sigue siendo
- * opcional: sin conteo solo se marca disponible. Marcar dos veces no duplica (se suma solo la diferencia contra lo
- * que ya se llevó a stock). Todo en la misma transacción que el registro de lo producido.
+ * Marca un producto del plan como producido. Lo producido entra al stock del local (la fila pasa a llevar conteo y
+ * queda disponible), tenga o no vitrina ese día, y se aparta lo de cada encargo de esa fecha (reservas, 0065).
+ * Marcar dos veces no duplica (entra solo la diferencia contra lo que ya se llevó a stock). Todo en la misma
+ * transacción que el registro de lo producido.
  */
 export async function marcarProducido(client: pg.PoolClient, tenantId: string, input: MarcarProducidoInput): Promise<ResultadoProducido> {
   if (!Number.isInteger(input.cantidadProducida) || input.cantidadProducida < 0) return { ok: false, error: 'CANTIDAD_INVALIDA' }
@@ -304,7 +329,9 @@ export async function marcarProducido(client: pg.PoolClient, tenantId: string, i
   const linea = plan.lineas.find((l) => l.productId === input.productId && l.tamano === input.tamano)
   if (!linea) return { ok: false, error: 'NO_ESTA_EN_EL_PLAN' }
 
-  const aVitrina = linea.vitrina > 0 ? Math.max(0, input.cantidadProducida - linea.porPedido) : 0
+  // Todo lo producido entra al stock del local (también si el producto no tiene vitrina ese día); lo de los encargos
+  // queda apartado como reserva. `cantidad_a_stock` = lo que ya se llevó a stock (para no duplicar al corregir).
+  const aVitrina = Math.max(0, input.cantidadProducida - linea.porPedido)
 
   const previo = await client.query(
     `select cantidad_a_stock from produccion_dia
@@ -316,57 +343,64 @@ export async function marcarProducido(client: pg.PoolClient, tenantId: string, i
   let produccionId: string
   if (previo.rows[0]) {
     const r = await client.query(
-      `update produccion_dia set cantidad_producida = $5, cantidad_a_stock = $6, producido_por = $7, producido_en = now()
+      `update produccion_dia set cantidad_producida = $5, cantidad_a_stock = $5, producido_por = $6, producido_en = now()
        where fecha = $1 and sede_id = $2 and product_id = $3 and product_size_id is not distinct from $4 returning id`,
-      [input.fechaISO, input.sedeId, input.productId, sizeId, input.cantidadProducida, aVitrina, input.usuarioId]
+      [input.fechaISO, input.sedeId, input.productId, sizeId, input.cantidadProducida, input.usuarioId]
     )
     produccionId = r.rows[0].id
   } else {
     const r = await client.query(
       `insert into produccion_dia (fecha, sede_id, product_id, product_size_id, cantidad_producida, cantidad_a_stock, producido_por)
-       values ($1,$2,$3,$4,$5,$6,$7) returning id`,
-      [input.fechaISO, input.sedeId, input.productId, sizeId, input.cantidadProducida, aVitrina, input.usuarioId]
+       values ($1,$2,$3,$4,$5,$5,$6) returning id`,
+      [input.fechaISO, input.sedeId, input.productId, sizeId, input.cantidadProducida, input.usuarioId]
     )
     produccionId = r.rows[0].id
   }
 
-  // Stock: solo si el producto tiene vitrina ese día y se produjo algo.
-  let stockActualizado = false
-  let cantidadStock: number | null = null
-  if (linea.vitrina > 0 && input.cantidadProducida > 0) {
-    const { rows: stock } = await client.query(
-      `select id, cantidad from stock where sede_id = $1 and product_id = $2 and product_size_id is not distinct from $3`,
-      [input.sedeId, input.productId, sizeId]
-    )
-    if (stock[0]) {
-      await client.query(`update stock set disponible = true, actualizado_en = now() where id = $1`, [stock[0].id])
-      // Lo hecho para vitrina entra como producción (0062). Si se corrige lo producido hacia abajo, la diferencia sale como
-      // ajuste con su motivo (una «entrada de producción» negativa no existe).
-      const delta = aVitrina - yaEnStock
-      const m = await registrarMovimientoStock(client, {
-        sedeId: input.sedeId,
-        productId: input.productId,
-        productSizeId: sizeId,
-        tipo: delta > 0 ? 'entrada_produccion' : 'ajuste',
-        cantidad: delta,
-        motivo: delta > 0 ? null : 'corrección de lo producido',
-        destino: 'vitrina',
-        referenciaTipo: 'produccion',
-        referenciaId: produccionId,
-        usuarioId: input.usuarioId,
-      })
-      cantidadStock = m ? m.saldoDespues : stock[0].cantidad === null ? null : Number(stock[0].cantidad)
-    } else {
-      await client.query(`insert into stock (sede_id, product_id, product_size_id, disponible, cantidad) values ($1,$2,$3,true,null)`, [
-        input.sedeId,
-        input.productId,
-        sizeId,
-      ])
-    }
-    stockActualizado = true
+  // La fila de stock del local pasa a llevar conteo (si no lo llevaba) y queda disponible.
+  const { rows: stock } = await client.query(
+    `select id, cantidad from stock where sede_id = $1 and product_id = $2 and product_size_id is not distinct from $3`,
+    [input.sedeId, input.productId, sizeId]
+  )
+  if (stock[0]) {
+    await client.query(`update stock set disponible = true, cantidad = coalesce(cantidad, 0), actualizado_en = now() where id = $1`, [stock[0].id])
+  } else if (input.cantidadProducida > 0) {
+    await client.query(`insert into stock (sede_id, product_id, product_size_id, disponible, cantidad) values ($1,$2,$3,true,0)`, [
+      input.sedeId,
+      input.productId,
+      sizeId,
+    ])
   }
 
-  return { ok: true, cantidadProducida: input.cantidadProducida, aVitrina, stockActualizado, cantidadStock }
+  // Entra lo producido (o, si se corrige hacia abajo, sale la diferencia como ajuste con motivo).
+  const delta = input.cantidadProducida - yaEnStock
+  await registrarMovimientoStock(client, {
+    sedeId: input.sedeId,
+    productId: input.productId,
+    productSizeId: sizeId,
+    tipo: delta > 0 ? 'entrada_produccion' : 'ajuste',
+    cantidad: delta,
+    motivo: delta > 0 ? null : 'corrección de lo producido',
+    destino: linea.vitrina > 0 ? 'vitrina' : null,
+    referenciaTipo: 'produccion',
+    referenciaId: produccionId,
+    usuarioId: input.usuarioId,
+  })
+
+  const sku = { sedeId: input.sedeId, productId: input.productId, sizeId }
+  const reservas = input.cantidadProducida > 0 ? await reservarEncargos(client, input.fechaISO, sku, input.usuarioId) : { reservados: [], sinReservar: [] }
+  const estado = (await estadoReservasDelDia(client, input.fechaISO, input.sedeId)).find((e) => e.productId === input.productId && e.sizeId === sizeId)
+
+  return {
+    ok: true,
+    cantidadProducida: input.cantidadProducida,
+    aVitrina,
+    stockActualizado: input.cantidadProducida > 0 || Boolean(stock[0]),
+    cantidadStock: estado?.saldo ?? null,
+    reservadosDelDia: estado?.reservadosDelDia ?? 0,
+    paraVender: estado?.paraVender ?? null,
+    reservas,
+  }
 }
 
 // ————————————————————————————————————————— hoja de empaque mayorista ————

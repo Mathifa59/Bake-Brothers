@@ -42,6 +42,7 @@ describe.skipIf(!hayBaseDeDatosReal)('Venta tipo caja (Entrega B)', () => {
   let otro: string
   let stockPrevio: { id: string; disponible: boolean; cantidad: number | null } | null = null
   const numeros: string[] = []
+  let turnoDePrueba: string | null = null
 
   const ponerStock = async (cantidad: number | null) => {
     const { rows } = await pool.query(`select id from stock where sede_id = $1 and product_id = $2 and product_size_id is null`, [cedros, cupcakes])
@@ -62,9 +63,22 @@ describe.skipIf(!hayBaseDeDatosReal)('Venta tipo caja (Entrega B)', () => {
     influencer = destinos.find((d) => d.nombre === 'Influencer').id
     otro = destinos.find((d) => d.nombre === 'Otro').id
     stockPrevio = (await pool.query(`select id, disponible, cantidad from stock where sede_id = $1 and product_id = $2 and product_size_id is null`, [cedros, cupcakes])).rows[0] ?? null
+    // Caja cobra con la caja de su local abierta (Entrega C): se abre un turno para estas pruebas y se cierra al final.
+    const abierto = (await pool.query(`select id from caja_turnos where sede_id = $1 and cerrado_en is null`, [cedros])).rows[0]
+    turnoDePrueba = abierto
+      ? null
+      : (
+          await pool.query(
+            `insert into caja_turnos (tenant_id, sede_id, responsable_id, efectivo_inicial)
+             select t.id, $1, (select id from auth.users limit 1), 0 from tenants t where t.slug = 'bake-brothers' returning id`,
+            [cedros]
+          )
+        ).rows[0].id
   })
 
   afterAll(async () => {
+    if (turnoDePrueba)
+      await pool.query(`update caja_turnos set cerrado_en = now(), cerrado_por = responsable_id, arqueo = '[]'::jsonb, nota_cierre = 'prueba' where id = $1`, [turnoDePrueba])
     if (numeros.length) {
       await pool.query(`delete from order_items where order_id in (select id from orders where numero = any($1))`, [numeros])
       await pool.query(`delete from orders where numero = any($1)`, [numeros])

@@ -29,7 +29,10 @@ export async function cargarContextoStock(client: pg.PoolClient, productIds: str
   const filasPorProducto = new Map<string, FilaStockSede[]>()
   if (productIds.length > 0) {
     const { rows } = await client.query(
-      `select product_id, sede_id, product_size_id, disponible, cantidad from stock where product_id = any($1::uuid[])`,
+      // Para vender cuenta lo libre: saldo − lo apartado para encargos (reservas, 0065).
+      `select product_id, sede_id, product_size_id, disponible,
+              case when cantidad is null then null else greatest(0, cantidad - reservado) end as cantidad
+         from stock where product_id = any($1::uuid[])`,
       [productIds]
     )
     for (const r of rows) {

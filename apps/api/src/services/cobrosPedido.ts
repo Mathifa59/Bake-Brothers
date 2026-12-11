@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import type { MedioDeCobro } from './crearPedidoDashboard.js'
+import { turnoAbiertoDe } from './caja.js'
 
 /**
  * Cobrar un pedido ya registrado (una orden de mayorista, un encargo «por cobrar»). Si el pedido todavía no tiene total
@@ -16,10 +17,12 @@ export interface CobrarPedidoInput {
   usuarioId: string | null
   /** Si la cuenta solo ve su local, el local; null = todos. */
   soloSede?: string | null
+  /** true = la cuenta solo cobra con la caja del local abierta (perfil Caja). */
+  exigeCajaAbierta?: boolean
 }
 
 export type ResultadoCobro =
-  | { ok: true; numero: string; total: number; cobrado: number; saldo: number; estado: string }
+  | { ok: true; numero: string; total: number; cobrado: number; saldo: number; estado: string; sinTurno: boolean }
   | { ok: false; error: string; status: number; detalle?: unknown }
 
 const ESTADOS_COBRABLES = ['confirmed', 'payment_pending', 'in_production', 'out_for_delivery', 'delivered', 'paid']
@@ -55,13 +58,16 @@ export async function cobrarPedido(client: pg.PoolClient, tenantId: string, inpu
   const monto = input.monto != null ? Math.round(input.monto * 100) / 100 : falta
   if (!(monto > 0) || monto > falta) return { ok: false, status: 400, error: 'MONTO_INVALIDO', detalle: { falta } }
 
-  await client.query(`insert into cobros (tenant_id, order_id, medio, monto, creado_por)
-       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text))`, [
+  const turnoId = await turnoAbiertoDe(client, o.sede_id)
+  if (!turnoId && input.exigeCajaAbierta) return { ok: false, status: 409, error: 'CAJA_CERRADA' }
+  await client.query(`insert into cobros (tenant_id, order_id, medio, monto, creado_por, caja_turno_id)
+       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text), $6)`, [
     tenantId,
     o.id,
     input.medio,
     monto,
     input.usuarioId,
+    turnoId,
   ])
   const cobrado = Math.round((cobradoAntes + monto) * 100) / 100
   let estado: string = o.estado
@@ -73,5 +79,5 @@ export async function cobrarPedido(client: pg.PoolClient, tenantId: string, inpu
       estado = 'paid'
     }
   }
-  return { ok: true, numero: input.numero, total, cobrado, saldo: Math.round((total - cobrado) * 100) / 100, estado }
+  return { ok: true, numero: input.numero, total, cobrado, saldo: Math.round((total - cobrado) * 100) / 100, estado, sinTurno: !turnoId }
 }

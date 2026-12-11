@@ -3,7 +3,8 @@
 //   · corte de las 11:00 p. m. (avisa, no bloquea);
 //   · empanada MEDIANA oculta para la web y el bot;
 //   · plan del día (por pedido + vitrina) y hojas para imprimir (PDF);
-//   · «producido» deja el stock de la sede disponible, suma el conteo solo si se lleva y no duplica al repetir;
+//   · «producido» entra al stock de la sede (con conteo), reserva los encargos del día y no duplica al repetir;
+//     entregar convierte la reserva en venta y anular la libera (0065);
 //   · un empleado queda forzado a su sede.
 //
 // Lo que se mockea: SOLO la verificación del JWT del dashboard (necesita el JWKS real de Supabase por red; ya la
@@ -458,13 +459,35 @@ describe.skipIf(!hayBaseDeDatosReal)('ciclo Órdenes → Producción → Stock',
     const producido = (headers: Record<string, string>, producto: string, cantidadProducida: number, tamano: string | null = null, sede?: string) =>
       post('/api/dashboard/produccion/producido', headers, { fecha: LUNES, productId: prod[producto], tamano, cantidadProducida, ...(sede ? { sedeId: sede } : {}) })
 
-    it('sin fila de stock: queda DISPONIBLE, sin conteo (el conteo exacto sigue siendo opcional)', async () => {
+    const reservaDe = async (numero: string) =>
+      (
+        await pool.query(
+          `select coalesce(sum(m.cantidad) filter (where m.tipo in ('reserva','liberacion')), 0)::int as reservado,
+                  coalesce(-sum(m.cantidad) filter (where m.tipo = 'venta'), 0)::int as vendido
+             from stock_movimientos m join orders o on o.id = m.order_id where o.numero = $1`,
+          [numero]
+        )
+      ).rows[0]
+    const avanzar = async (numero: string, estados: string[]) => {
+      for (const e of estados) await pool.query(`update orders set estado = $2 where numero = $1`, [numero, e])
+    }
+    const rappi = async (ref: string, producto: string, cantidad: number, tamano?: string) =>
+      (
+        await post('/api/dashboard/ordenes/rappi', como('operador', cedros), {
+          referenciaExterna: ref,
+          fechaEntrega: LUNES,
+          items: [{ productoId: prod[producto], cantidad, ...(tamano ? { tamano } : {}) }],
+          total: 10 * cantidad,
+        })
+      ).json().numero as string
+
+    it('sin fila de stock: lo producido entra con conteo y queda DISPONIBLE', async () => {
       await vitrina(cedros, 'Cupcakes Artesanal', 12)
       expect(await stockDe(cedros, 'Cupcakes Artesanal')).toBeUndefined()
       const r = await producido(como('operador', cedros), 'Cupcakes Artesanal', 12)
       expect(r.statusCode).toBe(200)
-      expect(r.json()).toMatchObject({ aVitrina: 12, stockActualizado: true, cantidadStock: null })
-      expect(await stockDe(cedros, 'Cupcakes Artesanal')).toEqual({ disponible: true, cantidad: null })
+      expect(r.json()).toMatchObject({ aVitrina: 12, stockActualizado: true, cantidadStock: 12, reservadosDelDia: 0, paraVender: 12 })
+      expect(await stockDe(cedros, 'Cupcakes Artesanal')).toEqual({ disponible: true, cantidad: 12 })
     })
 
     it('un producto que estaba AGOTADO vuelve a estar disponible al marcarlo producido', async () => {
@@ -474,22 +497,19 @@ describe.skipIf(!hayBaseDeDatosReal)('ciclo Órdenes → Producción → Stock',
       expect((await stockDe(cedros, 'Cupcakes Artesanal')).disponible).toBe(true)
     })
 
-    it('con conteo: se suma lo producido para vitrina (descontando lo comprometido por pedido) y marcar de nuevo NO duplica', async () => {
+    it('entra todo lo producido; lo de los encargos queda RESERVADO; marcar de nuevo NO duplica', async () => {
       await vitrina(cedros, 'Cupcakes Artesanal', 12)
       await pool.query(`insert into stock (sede_id, product_id, disponible, cantidad) values ($1, $2, true, 5)`, [cedros, prod['Cupcakes Artesanal']])
-      // 3 por pedido (Rappi) + 12 de vitrina: se producen 15 → 12 van a la vitrina.
-      await post('/api/dashboard/ordenes/rappi', como('operador', cedros), { referenciaExterna: 'RAP-9', fechaEntrega: LUNES, items: [{ productoId: prod['Cupcakes Artesanal'], cantidad: 3 }], total: 26.7 })
+      const numero = await rappi('RAP-9', 'Cupcakes Artesanal', 3)
       const a = await producido(como('operador', cedros), 'Cupcakes Artesanal', 15)
-      expect(a.json()).toMatchObject({ aVitrina: 12, cantidadStock: 17 })
-      expect((await stockDe(cedros, 'Cupcakes Artesanal')).cantidad).toBe(17)
-      // Lo mismo otra vez: no suma de nuevo.
+      expect(a.json()).toMatchObject({ cantidadStock: 20, reservadosDelDia: 3, paraVender: 17 })
+      expect(a.json().reservas.reservados).toEqual([{ numero, cantidad: 3 }])
+      expect(await reservaDe(numero)).toEqual({ reservado: 3, vendido: 0 })
       const b = await producido(como('operador', cedros), 'Cupcakes Artesanal', 15)
-      expect(b.json().cantidadStock).toBe(17)
-      // Se hicieron 5 más: suma solo la diferencia.
+      expect(b.json()).toMatchObject({ cantidadStock: 20, reservadosDelDia: 3, paraVender: 17 })
       const c = await producido(como('operador', cedros), 'Cupcakes Artesanal', 20)
-      expect(c.json()).toMatchObject({ aVitrina: 17, cantidadStock: 22 })
+      expect(c.json()).toMatchObject({ cantidadStock: 25, reservadosDelDia: 3, paraVender: 22 })
       expect((await pool.query(`select count(*)::int n from produccion_dia where fecha = $1 and product_id = $2`, [LUNES, prod['Cupcakes Artesanal']])).rows[0].n).toBe(1)
-      // Lo producido entra como «entrada de producción» a la vitrina (no como ajuste genérico).
       const mov = await pool.query(
         `select tipo, cantidad, destino from stock_movimientos
           where referencia_tipo = 'produccion' and referencia_id = (select id from produccion_dia where fecha = $2 and product_id = $1)
@@ -497,23 +517,90 @@ describe.skipIf(!hayBaseDeDatosReal)('ciclo Órdenes → Producción → Stock',
         [prod['Cupcakes Artesanal'], LUNES]
       )
       expect(mov.rows).toEqual([
-        { tipo: 'entrada_produccion', cantidad: 12, destino: 'vitrina' },
+        { tipo: 'entrada_produccion', cantidad: 15, destino: 'vitrina' },
         { tipo: 'entrada_produccion', cantidad: 5, destino: 'vitrina' },
       ])
+      // El plan del día muestra producidos · reservados · para vender.
+      const plan = (await get(`/api/dashboard/produccion/plan?fecha=${LUNES}`, como('operador', cedros))).json()
+      expect(plan.reservas.find((x: { productId: string }) => x.productId === prod['Cupcakes Artesanal'])).toMatchObject({ saldo: 25, reservados: 3, paraVender: 22 })
     })
 
-    it('si solo se produjo lo comprometido por pedido, no entra nada a la vitrina', async () => {
-      await vitrina(cedros, 'Cupcakes Artesanal', 12)
-      await pool.query(`insert into stock (sede_id, product_id, disponible, cantidad) values ($1, $2, true, 5)`, [cedros, prod['Cupcakes Artesanal']])
-      await post('/api/dashboard/ordenes/rappi', como('operador', cedros), { referenciaExterna: 'RAP-8', fechaEntrega: LUNES, items: [{ productoId: prod['Cupcakes Artesanal'], cantidad: 3 }], total: 26.7 })
-      const r = await producido(como('operador', cedros), 'Cupcakes Artesanal', 3)
-      expect(r.json()).toMatchObject({ aVitrina: 0, cantidadStock: 5 })
+    it('entregar el encargo convierte la reserva en venta; anular otro la libera', async () => {
+      await vitrina(cedros, 'Cupcakes Artesanal', 10)
+      const entregado = await rappi('RAP-20', 'Cupcakes Artesanal', 4)
+      const anulado = await rappi('RAP-21', 'Cupcakes Artesanal', 2)
+      await producido(como('operador', cedros), 'Cupcakes Artesanal', 16)
+      expect(await stockDe(cedros, 'Cupcakes Artesanal')).toEqual({ disponible: true, cantidad: 16 })
+      await avanzar(entregado, ['in_production', 'out_for_delivery', 'delivered'])
+      expect(await reservaDe(entregado)).toEqual({ reservado: 0, vendido: 4 })
+      await avanzar(anulado, ['cancelled'])
+      expect(await reservaDe(anulado)).toEqual({ reservado: 0, vendido: 0 })
+      const st = (await pool.query(`select cantidad, reservado from stock where sede_id = $1 and product_id = $2 and product_size_id is null`, [cedros, prod['Cupcakes Artesanal']])).rows[0]
+      expect(st).toEqual({ cantidad: 12, reservado: 0 })
+    })
+
+    it('si lo producido no alcanza, los encargos de más tarde quedan sin reservar (y se dice cuáles)', async () => {
+      const temprano = await rappi('RAP-30', 'Carrot Cake', 2, 'Individual')
+      await pool.query(`update orders set horario_entrega = '9:00 am' where numero = $1`, [temprano])
+      const tarde = await rappi('RAP-31', 'Carrot Cake', 3, 'Individual')
+      await pool.query(`update orders set horario_entrega = '4:00 pm' where numero = $1`, [tarde])
+      const r = (await producido(como('operador', cedros), 'Carrot Cake', 4, 'Individual')).json()
+      expect(r.reservas.reservados).toEqual([{ numero: temprano, cantidad: 2 }, { numero: tarde, cantidad: 2 }])
+      expect(r.reservas.sinReservar).toEqual([{ numero: tarde, falta: 1 }])
+      expect(r).toMatchObject({ reservadosDelDia: 4, paraVender: 0 })
+    })
+
+    it('un producto solo por pedido (sin vitrina) también entra al stock y queda reservado para su encargo', async () => {
+      const numero = await rappi('RAP-7', 'Carrot Cake', 2, 'Individual')
+      const r = await producido(como('operador', cedros), 'Carrot Cake', 2, 'Individual')
+      expect(r.json()).toMatchObject({ aVitrina: 0, stockActualizado: true, cantidadStock: 2, reservadosDelDia: 2, paraVender: 0 })
+      expect(await reservaDe(numero)).toEqual({ reservado: 2, vendido: 0 })
+      const plan = (await get(`/api/dashboard/produccion/plan?fecha=${LUNES}`, como('operador', cedros))).json()
+      expect(plan.lineas.find((x: { nombre: string }) => x.nombre === 'Carrot Cake').producida).toBe(2)
+    })
+
+    it('«Ajustar» deja lo reservado en otra cantidad, con motivo; no reserva más de lo libre', async () => {
+      await vitrina(cedros, 'Cupcakes Artesanal', 10)
+      await rappi('RAP-40', 'Cupcakes Artesanal', 5)
+      await producido(como('operador', cedros), 'Cupcakes Artesanal', 15)
+      const ajustar = (reservados: number, motivo = 'hoy separo menos') =>
+        post('/api/dashboard/produccion/reserva', como('operador', cedros), { fecha: LUNES, productId: prod['Cupcakes Artesanal'], tamano: null, reservados, motivo })
+      const a = await ajustar(3)
+      expect(a.statusCode).toBe(200)
+      expect(a.json()).toMatchObject({ reservadosDelDia: 3, paraVender: 12 })
+      expect((await ajustar(30)).json().error).toBe('NO_ALCANZA')
+      expect((await ajustar(4, '')).statusCode).toBe(400)
+      const m = await pool.query(
+        `select tipo, cantidad, motivo from stock_movimientos
+          where referencia_tipo = 'produccion' and tipo = 'liberacion'
+            and referencia_id = (select id from produccion_dia where fecha = $2 and sede_id = $3 and product_id = $1)`,
+        [prod['Cupcakes Artesanal'], LUNES, cedros]
+      )
+      expect(m.rows).toEqual([{ tipo: 'liberacion', cantidad: -2, motivo: 'hoy separo menos' }])
+      // Sin producir todavía no se ajusta.
+      const sin = await post('/api/dashboard/produccion/reserva', como('operador', cedros), { fecha: LUNES, productId: prod['Cheesecake de Fresa'], tamano: null, reservados: 1, motivo: 'probar' })
+      expect(sin.statusCode).toBe(409)
+    })
+
+    it('para vender (y para el bot) cuenta saldo − reservado', async () => {
+      await vitrina(cedros, 'Cupcakes Artesanal', 1)
+      await rappi('RAP-50', 'Cupcakes Artesanal', 4)
+      await producido(como('operador', cedros), 'Cupcakes Artesanal', 5)
+      const { cargarContextoStock, disponibilidadDeSku } = await import('../src/repositories/stockRepo.js')
+      const c = await pool.connect()
+      try {
+        const ctx = await cargarContextoStock(c, [prod['Cupcakes Artesanal']])
+        expect(disponibilidadDeSku(ctx, { productId: prod['Cupcakes Artesanal'], productSizeId: null, cantidad: 1 }, cedros).disponible).toBe(true)
+        expect(disponibilidadDeSku(ctx, { productId: prod['Cupcakes Artesanal'], productSizeId: null, cantidad: 2 }, cedros).disponible).toBe(false)
+      } finally {
+        c.release()
+      }
     })
 
     it('el stock es por tamaño: marcar el individual no toca otros tamaños', async () => {
       await vitrina(cedros, 'Cheesecake de Fresa', 8, 'Individual')
       await producido(como('operador', cedros), 'Cheesecake de Fresa', 8, 'Individual')
-      expect(await stockDe(cedros, 'Cheesecake de Fresa', 'Individual')).toEqual({ disponible: true, cantidad: null })
+      expect(await stockDe(cedros, 'Cheesecake de Fresa', 'Individual')).toEqual({ disponible: true, cantidad: 8 })
       expect((await pool.query(`select count(*)::int n from stock s join products p on p.id = s.product_id where p.nombre = 'Cheesecake de Fresa'`)).rows[0].n).toBe(1)
     })
 
@@ -522,15 +609,6 @@ describe.skipIf(!hayBaseDeDatosReal)('ciclo Órdenes → Producción → Stock',
       expect(r.statusCode).toBe(409)
       expect(r.json().error).toBe('NO_ESTA_EN_EL_PLAN')
       expect(await stockDe(cedros, 'Cupcakes Artesanal')).toBeUndefined()
-    })
-
-    it('un producto solo por pedido (sin vitrina) se registra como producido pero NO toca el stock', async () => {
-      await post('/api/dashboard/ordenes/rappi', como('operador', cedros), { referenciaExterna: 'RAP-7', fechaEntrega: LUNES, items: [{ productoId: prod['Carrot Cake'], tamano: 'Individual', cantidad: 2 }], total: 19.8 })
-      const r = await producido(como('operador', cedros), 'Carrot Cake', 2, 'Individual')
-      expect(r.json()).toMatchObject({ aVitrina: 0, stockActualizado: false })
-      expect(await stockDe(cedros, 'Carrot Cake', 'Individual')).toBeUndefined()
-      const plan = (await get(`/api/dashboard/produccion/plan?fecha=${LUNES}`, como('operador', cedros))).json()
-      expect(plan.lineas.find((x: { nombre: string }) => x.nombre === 'Carrot Cake').producida).toBe(2)
     })
 
     it('un empleado marca SOLO en su sede (aunque mande otra); el admin debe decir la sede', async () => {

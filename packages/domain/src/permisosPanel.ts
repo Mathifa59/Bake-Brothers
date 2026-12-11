@@ -36,8 +36,9 @@ export const esPerfil = (valor: unknown): valor is Perfil => typeof valor === 's
 /** Rutas (sin «/») que abre cada perfil. Administración abre todas (ver `puedeVerRuta`). Ajustes y Avisos son de todos. */
 export const RUTAS_COMUNES = ['ajustes', 'avisos'] as const
 export const RUTAS_POR_PERFIL: Record<Exclude<Perfil, 'administracion'>, readonly string[]> = {
-  // Caja vende en su local (Nuevo pedido = la pantalla de venta tipo caja; la API la deja en su local).
-  caja: ['pedidos', 'nuevo-pedido', 'stock'],
+  // Caja vende en su local (Nuevo pedido = la pantalla de venta tipo caja; la API la deja en su local) y lleva la caja
+  // de su turno (abrir, ingresos/egresos, arqueo y cierre).
+  caja: ['caja', 'pedidos', 'nuevo-pedido', 'stock'],
   venta_digital: ['conversaciones', 'pedidos', 'nuevo-pedido', 'clientes'],
   // «Unidades»: Órdenes registra las salidas a calle (los precios internos, pagos y reportes son solo de Administración, en la API).
   ordenes: ['ordenes', 'unidades'],
@@ -86,7 +87,7 @@ export function rutaInicial(perfiles: readonly Perfil[] | null | undefined): str
     ['venta_digital', '/conversaciones'],
     ['ordenes', '/ordenes'],
     ['produccion', '/produccion'],
-    ['caja', '/pedidos'],
+    ['caja', '/caja'],
     ['empleado_temporal', '/pedidos'],
   ]
   for (const [perfil, ruta] of orden) if (perfiles?.includes(perfil)) return ruta

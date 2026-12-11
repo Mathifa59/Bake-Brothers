@@ -189,7 +189,7 @@ export async function consultarDisponibilidad(
   const condicionSede = sedeId ? 'and s.sede_id = $2' : ''
   const params = sedeId ? [producto.id, sedeId] : [producto.id]
   const stock = await client.query(
-    `select s.disponible, s.cantidad, se.id as sede_id, se.nombre as sede_nombre
+    `select s.disponible, case when s.cantidad is null then null else greatest(0, s.cantidad - s.reservado) end as cantidad, se.id as sede_id, se.nombre as sede_nombre
      from stock s
      join sedes se on se.id = s.sede_id
      where s.product_id = $1 and se.activo ${condicionSede}

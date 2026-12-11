@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { ajustarReserva } from '../services/reservas.js'
 import { z } from 'zod'
 import { withTenantTx } from '../db.js'
 import { exigirPerfil, verificarJwtOperador, veTodosLosLocalesEn, type OperadorAutenticado } from '../auth/verificarJwtOperador.js'
@@ -159,6 +160,40 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
       })
     )
     if (!r.ok) return reply.code(ERROR_A_CODIGO_HTTP[r.error] ?? 400).send({ error: r.error })
+    return r
+  })
+
+  // «Ajustar» lo reservado del día para un producto ya producido («hoy separo 18, no 20»), con motivo.
+  app.post('/api/dashboard/produccion/reserva', produccion, async (req, reply) => {
+    const body = z
+      .object({
+        fecha: fechaISO,
+        sedeId: uuid.optional(),
+        productId: uuid,
+        tamano: z.string().trim().min(1).nullable(),
+        reservados: z.number().int().min(0).max(99999),
+        motivo: z.string().trim().min(3).max(300),
+      })
+      .parse(req.body)
+    const sede = resolverSede(req.operador!, body.sedeId, 'produccion')
+    if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
+    if (!sede.sedeId) return reply.code(400).send({ error: 'SEDE_REQUERIDA' })
+    const r = await withTenantTx(req.tenantId, async (client) => {
+      let sizeId: string | null = null
+      if (body.tamano) {
+        const { rows } = await client.query(`select id from product_sizes where product_id = $1 and tamano = $2`, [body.productId, body.tamano])
+        if (!rows[0]) return { ok: false as const, error: 'TAMANO_NO_ENCONTRADO' }
+        sizeId = rows[0].id
+      }
+      return ajustarReserva(client, {
+        fechaISO: body.fecha,
+        sku: { sedeId: sede.sedeId!, productId: body.productId, sizeId },
+        nueva: body.reservados,
+        motivo: body.motivo,
+        usuarioId: req.operador!.id,
+      })
+    })
+    if (!r.ok) return reply.code(r.error === 'NO_ALCANZA' || r.error === 'NO_PRODUCIDO' ? 409 : 400).send(r)
     return r
   })
 

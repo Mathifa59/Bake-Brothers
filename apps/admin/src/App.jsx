@@ -19,6 +19,7 @@ import Conversaciones from './pages/Conversaciones'
 import Metricas from './pages/Metricas'
 import Equipo from './pages/Equipo'
 import Unidades from './pages/Unidades'
+import Caja from './pages/Caja'
 import Ajustes from './pages/Ajustes'
 import Avisos from './pages/Avisos'
 
@@ -91,6 +92,7 @@ function Contenido() {
           <Route path="/atribucion" element={protegida(<Atribucion />)} />
           <Route path="/equipo" element={protegida(<Equipo />)} />
           <Route path="/unidades" element={protegida(<Unidades />)} />
+          <Route path="/caja" element={protegida(<Caja />)} />
           <Route path="/ajustes" element={protegida(<Ajustes />)} />
           <Route path="/avisos" element={protegida(<Avisos />)} />
           <Route path="/inicio" element={<Inicio />} />

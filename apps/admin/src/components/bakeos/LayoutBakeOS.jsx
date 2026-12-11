@@ -34,7 +34,7 @@ export function nombreDePantalla(pathname) {
  */
 const ACCESOS_POR_PERFIL = {
   administracion: ['/resumen', '/pedidos', '/conversaciones', '/ordenes'],
-  caja: ['/pedidos', '/stock', '/conversaciones', '/nuevo-pedido'],
+  caja: ['/caja', '/nuevo-pedido', '/pedidos', '/stock'],
   venta_digital: ['/conversaciones', '/pedidos', '/clientes', '/ordenes'],
   ordenes: ['/ordenes', '/pedidos', '/clientes', '/stock'],
   produccion: ['/produccion', '/ordenes', '/stock'],

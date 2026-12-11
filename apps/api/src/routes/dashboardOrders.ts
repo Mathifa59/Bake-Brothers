@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { NOMBRE_ENTIDAD_COBRO, entidadDeCobro, normalizarTelefono, validarRuc } from '@bakebrothers/domain'
 import { pool, withTenantTx, tenantPorSlug } from '../db.js'
 import { leerConfigEmisor } from '../mifact/config.js'
+import { cobraSoloConCajaAbierta } from './dashboardCaja.js'
 import { cobrarPedido } from '../services/cobrosPedido.js'
 import { ComprobanteError, emitirComprobante, guardarDatosFacturacion, reintentarEnvio, type Comprobante } from '../services/comprobantes.js'
 import { exigirPerfil, verificarJwtOperador, veTodosLosLocalesEn } from '../auth/verificarJwtOperador.js'
@@ -11,6 +12,7 @@ import { crearPedidoDashboard, type ItemPedidoDashboardInput } from '../services
 import { generarComprobantePdf, generarTicketPdf } from '../services/comprobantePdf.js'
 
 const ERROR_A_CODIGO_HTTP: Record<string, number> = {
+  CAJA_CERRADA: 409,
   SIN_ITEMS: 400,
   PRODUCTO_NO_ENCONTRADO: 400,
   PRODUCTO_NO_DISPONIBLE: 400,
@@ -176,6 +178,7 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
         tipoDocumento: body.tipoDocumento,
         canje: body.canje ?? null,
         usuarioId: operador.id,
+        exigeCajaAbierta: cobraSoloConCajaAbierta(operador),
         tipoEntrega: body.tipoEntrega,
         direccion: body.direccion,
         distrito: body.distrito,
@@ -236,7 +239,7 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
     const op = req.operador!
     const todos = veTodosLosLocalesEn(op, 'nuevo_pedido') || veTodosLosLocalesEn(op, 'ordenes')
     const r = await withTenantTx(req.tenantId, (client) =>
-      cobrarPedido(client, req.tenantId, { numero, ...body, usuarioId: op.id, soloSede: todos ? null : op.sedeId })
+      cobrarPedido(client, req.tenantId, { numero, ...body, usuarioId: op.id, soloSede: todos ? null : op.sedeId, exigeCajaAbierta: cobraSoloConCajaAbierta(op) })
     )
     if (!r.ok) return reply.code(r.status).send({ error: r.error, detalle: r.detalle })
     return r

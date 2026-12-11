@@ -244,6 +244,8 @@ export const traerPlanDelDia = (fecha, sedeId) =>
 
 /** Marca un producto del plan como producido: deja el stock de la sede disponible (y suma el conteo si se lleva). */
 export const marcarProducido = (cuerpo) => llamar('/api/dashboard/produccion/producido', { method: 'POST', body: cuerpo })
+/** «Ajustar» lo reservado del día de un producto ya producido (con motivo). */
+export const ajustarReserva = (cuerpo) => llamar('/api/dashboard/produccion/reserva', { method: 'POST', body: cuerpo })
 
 export const registrarOrdenMayorista = (cuerpo) => llamar('/api/dashboard/ordenes/mayorista', { method: 'POST', body: cuerpo })
 export const registrarOrdenRappi = (cuerpo) => llamar('/api/dashboard/ordenes/rappi', { method: 'POST', body: cuerpo })
@@ -357,3 +359,15 @@ export async function urlDePdf(path) {
 /** { numero: cobrado } de los pedidos de un día (para «Pagado / Por cobrar» en Órdenes). */
 export const cobradoDelDia = (fecha, sedeId) =>
   llamarApi(`/api/dashboard/orders/cobrado?fecha=${encodeURIComponent(fecha)}${sedeId ? `&sedeId=${encodeURIComponent(sedeId)}` : ''}`)
+
+// ——— Caja por local y turno (Entrega C) ———
+const conSede = (sedeId) => (sedeId ? `?sedeId=${encodeURIComponent(sedeId)}` : '')
+/** Estado de la caja del local: el turno abierto (o null), la sugerencia de efectivo inicial y a quién entregar. */
+export const estadoDeCaja = (sedeId) => llamar(`/api/dashboard/caja${conSede(sedeId)}`)
+export const abrirCaja = (cuerpo) => llamar('/api/dashboard/caja/abrir', { method: 'POST', body: cuerpo })
+export const movimientoDeCaja = (cuerpo) => llamar('/api/dashboard/caja/movimientos', { method: 'POST', body: cuerpo })
+export const cerrarCaja = (cuerpo) => llamar('/api/dashboard/caja/cerrar', { method: 'POST', body: cuerpo })
+/** Historial de arqueos (solo Administración). */
+export const historialDeCaja = (desde, hasta, sedeId) =>
+  llamar(`/api/dashboard/caja/turnos?desde=${desde}&hasta=${hasta}${sedeId ? `&sedeId=${encodeURIComponent(sedeId)}` : ''}`)
+export const rutaCierreDeCaja = (turnoId) => `/api/dashboard/caja/turnos/${turnoId}/cierre.pdf`

@@ -22,6 +22,9 @@ create table if not exists caja_turnos (
   arqueo           jsonb,
   nota_cierre      text,
   entregado_a      uuid references auth.users(id),
+  -- Foto del turno al cerrar: ventas, total cobrado, ingresos, egresos y los faltantes de stock del turno (lo que salió
+  -- sin stock registrado, de la vista `stock_faltantes`), para el historial y el cierre impreso.
+  resumen          jsonb,
   constraint caja_turnos_cierre_completo check (
     (cerrado_en is null and cerrado_por is null and arqueo is null and entregado_a is null)
     or (cerrado_en is not null and cerrado_en >= abierto_en and cerrado_por is not null
@@ -31,6 +34,7 @@ create table if not exists caja_turnos (
 alter table caja_turnos drop constraint if exists caja_turnos_numero_turno_check;
 alter table caja_turnos add constraint caja_turnos_numero_turno_check check (numero_turno >= 1);
 alter table caja_turnos alter column fecha set default ((now() at time zone 'America/Lima')::date);
+alter table caja_turnos add column if not exists resumen jsonb;
 
 -- Una sola caja abierta por local, y un número de turno que no se repite en el mismo local y día.
 create unique index if not exists caja_un_turno_abierto on caja_turnos (sede_id) where cerrado_en is null;

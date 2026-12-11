@@ -19,6 +19,10 @@ const MENSAJES = {
   SEDE_REQUERIDA: 'Elige una sede.',
   SIN_SEDE_ASIGNADA: 'Tu cuenta no tiene un local asignado.',
   NO_AUTORIZADO: 'Tu sesión venció. Vuelve a entrar.',
+  NO_ALCANZA: 'No hay tanto libre para reservar: ya está producido y apartado.',
+  NO_PRODUCIDO: 'Primero marca lo producido de ese producto.',
+  SIN_CONTEO: 'Ese producto no lleva conteo en este local.',
+  TAMANO_NO_ENCONTRADO: 'Ese tamaño no existe para ese producto.',
 }
 
 export function mensajeDeError(err) {

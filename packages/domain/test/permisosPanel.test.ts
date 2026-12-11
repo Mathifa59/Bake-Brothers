@@ -12,7 +12,7 @@ import {
   type Perfil,
 } from '../src/index.js'
 
-const TODAS = ['resumen', 'control-tower', 'pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'stock', 'catalogo', 'clientes', 'atencion', 'conversaciones', 'metricas', 'atribucion', 'plan-vitrina', 'equipo', 'unidades', 'ajustes', 'avisos']
+const TODAS = ['resumen', 'control-tower', 'caja', 'pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'stock', 'catalogo', 'clientes', 'atencion', 'conversaciones', 'metricas', 'atribucion', 'plan-vitrina', 'equipo', 'unidades', 'ajustes', 'avisos']
 const rutasDe = (perfiles: Perfil[]) => TODAS.filter((r) => puedeVerRuta(perfiles, r))
 
 describe('perfiles del panel', () => {
@@ -21,7 +21,7 @@ describe('perfiles del panel', () => {
   })
 
   it('cada perfil abre solo lo suyo (más Ajustes y Avisos)', () => {
-    expect(rutasDe(['caja'])).toEqual(['pedidos', 'nuevo-pedido', 'stock', 'ajustes', 'avisos'])
+    expect(rutasDe(['caja'])).toEqual(['caja', 'pedidos', 'nuevo-pedido', 'stock', 'ajustes', 'avisos'])
     expect(rutasDe(['venta_digital'])).toEqual(['pedidos', 'nuevo-pedido', 'clientes', 'conversaciones', 'ajustes', 'avisos'])
     expect(rutasDe(['ordenes'])).toEqual(['ordenes', 'unidades', 'ajustes', 'avisos'])
     expect(rutasDe(['produccion'])).toEqual(['produccion', 'ajustes', 'avisos'])
@@ -65,7 +65,7 @@ describe('perfiles del panel', () => {
 
   it('pantalla de inicio por perfil', () => {
     expect(rutaInicial(['administracion'])).toBe('/resumen')
-    expect(rutaInicial(['caja'])).toBe('/pedidos')
+    expect(rutaInicial(['caja'])).toBe('/caja')
     expect(rutaInicial(['venta_digital', 'ordenes'])).toBe('/conversaciones')
     expect(rutaInicial(['ordenes'])).toBe('/ordenes')
     expect(rutaInicial(['produccion'])).toBe('/produccion')

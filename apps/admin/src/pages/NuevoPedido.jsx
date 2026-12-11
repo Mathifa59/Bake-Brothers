@@ -93,9 +93,10 @@ export default function NuevoPedido() {
     let vivo = true
     supabase
       .from('stock')
-      .select('product_id, product_size_id, disponible, cantidad')
+      .select('product_id, product_size_id, disponible, cantidad, reservado')
       .eq('sede_id', sedeId)
-      .then(({ data }) => vivo && setStock(data ?? []))
+      // Para vender cuenta lo libre: saldo − lo apartado para encargos.
+      .then(({ data }) => vivo && setStock((data ?? []).map((f) => ({ ...f, cantidad: f.cantidad === null ? null : Math.max(0, f.cantidad - (f.reservado ?? 0)) }))))
     return () => {
       vivo = false
     }
@@ -437,12 +438,19 @@ export default function NuevoPedido() {
       {...opciones}
     />
   )
-  const avisoError = error && (
+  const avisoError = error && (error.codigo === 'CAJA_CERRADA' ? (
+    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+      La caja de este local está cerrada: ábrela para cobrar.{' '}
+      <Link to="/caja" className="font-semibold underline">
+        Abrir caja
+      </Link>
+    </div>
+  ) : (
     <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
       No se pudo registrar: {error.message}
       {error.detalle ? <span className="mt-0.5 block text-xs opacity-80">{typeof error.detalle === 'string' ? error.detalle : JSON.stringify(error.detalle)}</span> : null}
     </div>
-  )
+  ))
   const botonRegistrar = (
     <button
       type="button"
@@ -627,6 +635,12 @@ function ResultadoVenta({ r, onNueva, rutaVolver }) {
         <p className="mt-1 text-sm text-gris">
           {ESTADO_TEXTO[r.estado] ?? r.estado} · {r.tipoPedido === 'canje' ? 'sin cobro' : soles(r.total)}
         </p>
+
+        {r.sinTurno && (
+          <p className="mt-4 rounded-xl bg-acento-suave px-3 py-2.5 text-left text-xs text-acento-oscuro">
+            <b>Cobrado sin caja abierta:</b> no entra al arqueo de ningún turno.
+          </p>
+        )}
 
         {r.faltantes?.length > 0 && (
           <div className="mt-4 rounded-xl bg-acento-suave px-3 py-2.5 text-left text-xs text-acento-oscuro">

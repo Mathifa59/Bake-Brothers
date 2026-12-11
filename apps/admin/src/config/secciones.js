@@ -21,6 +21,7 @@ import {
   Settings,
   ClipboardList,
   Store,
+  Wallet,
 } from 'lucide-react'
 
 /**
@@ -30,6 +31,7 @@ import {
 export const SECCIONES_ACTIVAS = [
   // El contador rojo son las alertas activas (antes vivían en «Control Tower»; ahora son la tarjeta de arriba del Resumen).
   { ruta: '/resumen', etiqueta: 'Resumen', icono: LayoutGrid, conAlertas: true },
+  { ruta: '/caja', etiqueta: 'Caja', icono: Wallet },
   { ruta: '/pedidos', etiqueta: 'Pedidos', icono: ShoppingBag },
   // La venta tipo caja (Entrega B): Caja, Venta digital y Administración.
   { ruta: '/nuevo-pedido', etiqueta: 'Nuevo pedido', icono: Plus },

@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { turnoAbiertoDe } from './caja.js'
 import {
   evaluarCorteOrden,
   normalizarTelefono,
@@ -214,13 +215,15 @@ export async function crearOrdenMayorista(
     items
   )
   if (input.cobro && total)
-    await client.query(`insert into cobros (tenant_id, order_id, medio, monto, creado_por)
-       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text))`, [
+    // Si el local tiene la caja abierta, el cobro queda en ese turno.
+    await client.query(`insert into cobros (tenant_id, order_id, medio, monto, creado_por, caja_turno_id)
+       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text), $6)`, [
       tenantId,
       orderId,
       input.cobro.medio,
       total,
       input.usuarioId ?? null,
+      await turnoAbiertoDe(client, input.sedeId ?? null),
     ])
   return { ok: true, numero, corte, sedeId: input.sedeId }
 }
