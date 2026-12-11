@@ -126,7 +126,9 @@ function EtiquetaCombo({ pedido }) {
   )
 }
 
-export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTomar, onConfirmarPago, onRechazarPago, perfil }) {
+export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTomar, onConfirmarPago, onRechazarPago, perfil, sinCliente = false }) {
+  // En el historial de un cliente ya se sabe de quién es: sin la columna «Cliente».
+  const columnas = sinCliente ? 7 : 8
   if (pedidos.length === 0) {
     return <p className="text-sm text-gris">No hay pedidos para este alcance todavía.</p>
   }
@@ -170,7 +172,7 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
           <thead className="border-b border-borde bg-crema text-xs font-bold uppercase tracking-wide text-gris">
             <tr>
               <th className="px-4 py-3">Número</th>
-              <th className="px-4 py-3">Cliente</th>
+              {!sinCliente && <th className="px-4 py-3">Cliente</th>}
               <th className="px-4 py-3">Sede</th>
               <th className="px-4 py-3">Canal</th>
               <th className="px-4 py-3">Entrega</th>
@@ -183,18 +185,18 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
             {pedidos.map((p) => (
               <Fragment key={p.numero}>
               <tr className="border-b border-borde/60 last:border-0">
-                <td className="px-4 py-3 font-semibold">
+                <td className="whitespace-nowrap px-4 py-3 font-semibold">
                   <span className="flex items-center gap-2">
                     {p.numero}
                     <EtiquetaCombo pedido={p} />
                   </span>
                 </td>
-                <td className="px-4 py-3">{p.customers?.nombre ?? <span className="text-gris">—</span>}</td>
+                {!sinCliente && <td className="px-4 py-3">{p.customers?.nombre ?? <span className="text-gris">—</span>}</td>}
                 <td className="px-4 py-3">{p.sedes?.nombre ?? <span className="text-gris">sin asignar</span>}</td>
                 <td className="px-4 py-3 capitalize">{p.canal}</td>
                 <td className="px-4 py-3 capitalize">{p.tipo_entrega}</td>
-                <td className="px-4 py-3">{p.fecha_entrega}</td>
-                <td className="px-4 py-3">{formatoPrecio(p.total)}</td>
+                <td className="whitespace-nowrap px-4 py-3">{p.fecha_entrega}</td>
+                <td className="whitespace-nowrap px-4 py-3">{formatoPrecio(p.total)}</td>
                 <td className="px-4 py-3">
                   <span className="flex flex-wrap items-center gap-2">
                     <SelectorEstado pedido={p} guardando={guardando} onCambiarEstado={onCambiarEstado} bloqueado={estadoBloqueado(p, perfil)} />
@@ -204,7 +206,7 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
               </tr>
               {onConfirmarPago && p.estado === 'payment_pending' && p.pago_reportado && (
                 <tr className="border-b border-borde/60 last:border-0">
-                  <td colSpan={8} className="px-4 pb-3">
+                  <td colSpan={columnas} className="px-4 pb-3">
                     <PagoReportado
                       pedido={p}
                       guardando={guardando}
@@ -217,7 +219,7 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
               )}
               {mostrarFacturacion(p, perfil) && (
                 <tr className="border-b border-borde/60 last:border-0">
-                  <td colSpan={8} className="px-4 pb-3">
+                  <td colSpan={columnas} className="px-4 pb-3">
                     <FacturacionPedido pedido={p} perfil={perfil} />
                   </td>
                 </tr>

@@ -365,7 +365,7 @@ export default function Clientes() {
                   ) : pedidos.length === 0 ? (
                     <p className="text-sm text-gris">Todavía no tiene pedidos.</p>
                   ) : (
-                    <TablaPedidos pedidos={pedidos} guardando={guardando} onCambiarEstado={cambiarEstado} onTomar={tomarPedido} onConfirmarPago={confirmarPago} onRechazarPago={rechazarPago} perfil={perfil} />
+                    <TablaPedidos pedidos={pedidos} guardando={guardando} onCambiarEstado={cambiarEstado} onTomar={tomarPedido} onConfirmarPago={confirmarPago} onRechazarPago={rechazarPago} perfil={perfil} sinCliente />
                   )}
                 </div>
               </aside>

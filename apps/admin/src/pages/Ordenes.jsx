@@ -1,3 +1,4 @@
+import { useOcultarMenuInferior } from '../components/bakeos/LayoutBakeOS'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { veTodosLosLocales } from '@bakebrothers/domain'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -166,6 +167,8 @@ export default function Ordenes() {
   const marcarMayorista = useCallback((v) => setPendientes((p) => (p.mayorista === v ? p : { ...p, mayorista: v })), [])
   const marcarRappi = useCallback((v) => setPendientes((p) => (p.rappi === v ? p : { ...p, rappi: v })), [])
   const hayPendiente = pendientes.mayorista || pendientes.rappi
+  // En el celular, mientras hay una orden a medio llenar, la barra de abajo se esconde (queda solo «Registrar»).
+  useOcultarMenuInferior(hayPendiente)
   useEffect(() => {
     if (!hayPendiente) return
     const avisar = (e) => {

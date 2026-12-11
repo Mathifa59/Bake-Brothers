@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
-import { Bell, LogOut, MoreHorizontal, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { ArrowLeft, Bell, LogOut, MoreHorizontal, Plus, X } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { AlertasProvider, useAlertas } from '../../context/AlertasContext'
 import { AvisosProvider, useAvisos } from '../../context/AvisosContext'
@@ -28,10 +28,46 @@ export function nombreDePantalla(pathname) {
 }
 
 /**
- * Barra inferior del celular: los 4 accesos que más usa cada perfil (en este orden, solo los que puede ver) + «Más».
- * Lo demás va en la hoja de «Más».
+ * Barra inferior del celular: hasta 4 accesos según el perfil + «Más» (hoja con el resto). Con varios perfiles se
+ * juntan sus listas en este orden. Solo entra lo que el perfil puede abrir (permisosPanel): si la lista nombra una
+ * pantalla que el perfil no ve, se salta.
  */
-const PRIORIDAD_CELULAR = ['/resumen', '/pedidos', '/conversaciones', '/ordenes', '/produccion', '/stock', '/unidades', '/clientes', '/ajustes']
+const ACCESOS_POR_PERFIL = {
+  administracion: ['/resumen', '/pedidos', '/conversaciones', '/ordenes'],
+  caja: ['/pedidos', '/stock', '/conversaciones', '/nuevo-pedido'],
+  venta_digital: ['/conversaciones', '/pedidos', '/clientes', '/ordenes'],
+  ordenes: ['/ordenes', '/pedidos', '/clientes', '/stock'],
+  produccion: ['/produccion', '/ordenes', '/stock'],
+  empleado_temporal: ['/pedidos', '/conversaciones', '/ordenes', '/stock'],
+}
+const ORDEN_PERFILES = ['administracion', 'caja', 'venta_digital', 'ordenes', 'produccion', 'empleado_temporal']
+
+/** «Nuevo pedido» no es una sección del menú de arriba (se abre desde Pedidos), pero Caja lo tiene a mano abajo. */
+const NUEVO_PEDIDO = { ruta: '/nuevo-pedido', etiqueta: 'Nuevo pedido', icono: Plus }
+
+export function accesosInferiores(perfiles) {
+  const visibles = SECCIONES_ACTIVAS.filter((s) => puedeVerRuta(perfiles, s.ruta))
+  const todas = puedeVerRuta(perfiles, NUEVO_PEDIDO.ruta) ? [...visibles, NUEVO_PEDIDO] : visibles
+  const rutas = ORDEN_PERFILES.filter((p) => perfiles?.includes(p)).flatMap((p) => ACCESOS_POR_PERFIL[p])
+  const principales = [...new Set(rutas)]
+    .map((r) => todas.find((s) => s.ruta === r))
+    .filter(Boolean)
+    .slice(0, 4)
+  return { principales, resto: visibles.filter((s) => !principales.includes(s)) }
+}
+
+/**
+ * Pantallas con formulario y botón fijo de «Registrar» (Órdenes, Nuevo pedido) esconden la barra de abajo mientras
+ * hay algo a medio llenar: así no quedan dos barras apiladas. En su lugar el encabezado muestra «volver».
+ */
+const MenuInferiorContext = createContext(() => {})
+export function useOcultarMenuInferior(ocultar) {
+  const setOculto = useContext(MenuInferiorContext)
+  useEffect(() => {
+    setOculto(Boolean(ocultar))
+    return () => setOculto(false)
+  }, [ocultar, setOculto])
+}
 
 /** En la barra de abajo no cabe «Conversaciones». */
 const ETIQUETA_CORTA = { '/conversaciones': 'Chats', '/produccion': 'Producción' }
@@ -153,15 +189,23 @@ function BotonesCuenta() {
   )
 }
 
-function Encabezado() {
+function Encabezado({ conVolver }) {
   const { perfil } = useAuth()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   return (
     <>
       {/* Celular: una sola fila fija arriba — el nombre de la pantalla, campana y salir. */}
       <header className="sticky top-0 z-30 border-b border-borde/70 bg-crema/95 backdrop-blur md:hidden">
         <div className={`flex h-14 items-center justify-between gap-3 ${MARCO}`}>
-          <h2 className="min-w-0 truncate text-lg font-bold tracking-tight">{nombreDePantalla(pathname)}</h2>
+          <div className="flex min-w-0 items-center gap-1">
+            {conVolver && (
+              <button type="button" onClick={() => navigate(-1)} aria-label="Volver" className="-ml-2 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-gris hover:bg-borde/60">
+                <ArrowLeft size={20} aria-hidden="true" />
+              </button>
+            )}
+            <h2 className="min-w-0 truncate text-lg font-bold tracking-tight">{nombreDePantalla(pathname)}</h2>
+          </div>
           <BotonesCuenta />
         </div>
       </header>
@@ -204,11 +248,7 @@ function MenuInferior() {
   const { perfil } = useAuth()
   const { pathname } = useLocation()
   const [abierto, setAbierto] = useState(false)
-  const visibles = SECCIONES_ACTIVAS.filter((s) => puedeVerRuta(perfil?.perfiles, s.ruta))
-  const principales = PRIORIDAD_CELULAR.map((r) => visibles.find((s) => s.ruta === r))
-    .filter(Boolean)
-    .slice(0, 4)
-  const resto = visibles.filter((s) => !principales.includes(s))
+  const { principales, resto } = accesosInferiores(perfil?.perfiles)
   const esActiva = (s) => pathname === s.ruta || pathname.startsWith(`${s.ruta}/`)
   const masActivo = resto.some(esActiva)
   const alertasEnResto = resto.some((s) => s.conAlertas) ? alertas?.total : 0
@@ -281,21 +321,24 @@ export default function LayoutBakeOS({ children }) {
   }, [pathname])
   // Conversaciones ocupa el alto de la pantalla (lista + chat lado a lado): sin el aire de abajo de las demás.
   const pantallaCompleta = pathname.startsWith('/conversaciones')
+  const [menuOculto, setMenuOculto] = useState(false)
 
   return (
     <AlertasProvider>
       <AvisosProvider>
         {/* --nav-inferior: alto de la barra de abajo del celular (0 desde tablet); lo usan las barras fijas de «Registrar». */}
+        <MenuInferiorContext.Provider value={setMenuOculto}>
         <div
-          className={`min-h-screen [--nav-inferior:calc(60px+env(safe-area-inset-bottom))] md:[--nav-inferior:0px] ${
+          className={`min-h-screen ${menuOculto ? '[--nav-inferior:0px]' : '[--nav-inferior:calc(60px+env(safe-area-inset-bottom))]'} md:[--nav-inferior:0px] ${
             pantallaCompleta ? 'pb-[calc(var(--nav-inferior)+1rem)]' : 'pb-[calc(var(--nav-inferior)+4rem)]'
           }`}
         >
           <MenuSecciones />
-          <Encabezado />
+          <Encabezado conVolver={menuOculto} />
           <main className={MARCO}>{children}</main>
-          <MenuInferior />
+          {!menuOculto && <MenuInferior />}
         </div>
+        </MenuInferiorContext.Provider>
       </AvisosProvider>
     </AlertasProvider>
   )

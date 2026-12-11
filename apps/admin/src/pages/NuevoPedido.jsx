@@ -1,3 +1,4 @@
+import { useOcultarMenuInferior } from '../components/bakeos/LayoutBakeOS'
 import FotoProducto from '../components/bakeos/FotoProducto'
 import { veTodosLosLocales } from '@bakebrothers/domain'
 import { useEffect, useMemo, useState } from 'react'
@@ -223,6 +224,9 @@ export default function NuevoPedido() {
   const [resultado, setResultado] = useState(null)
   const [pdfUrl, setPdfUrl] = useState(null)
   const [cargandoPdf, setCargandoPdf] = useState(false)
+
+  // En el celular, con el formulario empezado se esconde la barra de abajo: queda solo «Registrar pedido».
+  useOcultarMenuInferior(!resultado && (items.length > 0 || Boolean(clienteSeleccionado) || Boolean(clienteNuevoNombre.trim())))
 
   const puedeEnviar =
     items.length > 0 &&
