@@ -148,7 +148,11 @@ export default function Resumen() {
               icono={Headset}
               tono="azul"
               etiqueta="Atención"
-              valor={duracionLegible(atencion?.humana.promedioSegundos ?? null)}
+              valor={
+                atencion?.humana.muestras && Number.isFinite(Number(atencion.humana.promedioSegundos))
+                  ? duracionLegible(atencion.humana.promedioSegundos)
+                  : 'Sin datos aún'
+              }
               detalle={
                 atencion?.humana.muestras
                   ? 'Primera respuesta humana · 30 días'

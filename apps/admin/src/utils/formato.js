@@ -37,7 +37,7 @@ export function saludoSegunHora(ahora = new Date()) {
 
 /** 45 → "45 s", 420 → "7 min", 4800 → "1 h 20 min". */
 export function duracionLegible(segundos) {
-  if (segundos === null || segundos === undefined) return '—'
+  if (segundos === null || segundos === undefined || !Number.isFinite(Number(segundos))) return '—'
   if (segundos < 60) return `${Math.round(segundos)} s`
   const min = Math.round(segundos / 60)
   if (min < 60) return `${min} min`

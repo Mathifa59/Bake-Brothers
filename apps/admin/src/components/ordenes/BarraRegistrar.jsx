@@ -5,7 +5,7 @@
  */
 export default function BarraRegistrar({ deshabilitado, texto, resumen, destino, onClick }) {
   return (
-    <div className="sticky bottom-0 z-20 -mx-4 border-t border-borde bg-crema/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur sm:-mx-6 sm:px-6 xl:-mx-10 xl:px-10">
+    <div className="sticky bottom-[var(--nav-inferior,0px)] z-20 -mx-4 border-t border-borde bg-crema/95 px-4 pb-3 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur sm:-mx-6 sm:px-6 xl:-mx-10 xl:px-10">
       {destino && <p className="mb-1 text-center text-xs font-semibold text-acento-oscuro">{destino}</p>}
       {resumen && (
         <p className="mb-2 text-center text-xs text-gris" aria-live="polite">

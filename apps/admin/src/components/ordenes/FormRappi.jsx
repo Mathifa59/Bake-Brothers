@@ -89,7 +89,7 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
             : 'Esta orden es para hoy o antes: queda marcada como fuera de corte.'}
         </p>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 md:max-w-lg">
         <div>
           <label className="mb-1 block text-sm font-semibold" htmlFor="rap-numero">
             N.º de orden
@@ -118,6 +118,7 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
         onCambio={setLineas}
       />
 
+      <div className="grid gap-4 md:grid-cols-[minmax(0,14rem)_minmax(0,28rem)]">
       <div>
         <label className="mb-1 block text-sm font-semibold" htmlFor="rap-total">
           Total de la tablet (S/)
@@ -142,6 +143,7 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
           onChange={(e) => setNota(e.target.value)}
           className="h-12 w-full rounded-xl border border-borde bg-hueso px-3 text-base outline-none focus:border-acento"
         />
+      </div>
       </div>
 
       {error && (

@@ -149,6 +149,8 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         </p>
       )}
 
+      {/* En escritorio cliente, hora y tamaño van en una fila con anchos acotados (no a lo ancho de toda la pantalla). */}
+      <div className="space-y-4 md:grid md:grid-cols-[minmax(0,24rem)_minmax(0,30rem)] md:items-start md:gap-4 md:space-y-0">
       <div className="space-y-2">
         <label className="block text-sm font-semibold" htmlFor="may-cliente">
           Cliente
@@ -221,6 +223,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
             </p>
           )}
         </div>
+      </div>
       </div>
 
       <div>

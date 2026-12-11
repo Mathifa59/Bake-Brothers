@@ -55,7 +55,7 @@ export default function Pedidos() {
             type="search"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar pedido, cliente o canal"
+            placeholder="Buscar pedido o cliente"
             aria-label="Buscar pedido, cliente o canal"
             className="w-full bg-transparent text-sm outline-none placeholder:text-gris/70"
           />

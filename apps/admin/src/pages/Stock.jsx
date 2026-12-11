@@ -317,12 +317,14 @@ export default function Stock() {
     <>
       <Portada titulo="Stock" subtitulo="Disponibilidad de productos por sede" />
       <div className="space-y-3 py-4 pb-10">
+        {/* Filtros: apilados en celular; en una sola fila desde tablet, con anchos acotados. */}
+        <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
         {esAdmin ? (
           <select
             value={sedeId ?? ''}
             onChange={(e) => setSedeId(e.target.value)}
             aria-label="Local"
-            className="h-11 w-full rounded-xl border border-borde bg-hueso px-3 text-base font-semibold outline-none focus:border-acento"
+            className="h-11 w-full rounded-xl border border-borde bg-hueso px-3 text-base font-semibold outline-none focus:border-acento md:w-52"
           >
             {sedes.map((s) => (
               <option key={s.id} value={s.id}>
@@ -331,12 +333,12 @@ export default function Stock() {
             ))}
           </select>
         ) : (
-          <span className="inline-block rounded-full bg-acento-suave px-3 py-1.5 text-xs font-bold text-acento-oscuro">
+          <span className="inline-block self-start rounded-full bg-acento-suave px-3 py-1.5 text-xs font-bold text-acento-oscuro md:self-center">
             {sedeSeleccionada?.nombre ?? 'Tu sede'}
           </span>
         )}
 
-        <label className="flex h-11 items-center gap-2 rounded-xl border border-borde bg-hueso px-3">
+        <label className="flex h-11 items-center gap-2 rounded-xl border border-borde bg-hueso px-3 focus-within:border-acento md:w-80">
           <Search size={16} className="shrink-0 text-gris" aria-hidden="true" />
           <input
             type="search"
@@ -348,7 +350,7 @@ export default function Stock() {
           />
         </label>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 md:flex-1">
           <button
             type="button"
             aria-pressed={soloAgotados}
@@ -370,6 +372,7 @@ export default function Stock() {
               {totalVisibles} producto{totalVisibles === 1 ? '' : 's'}
             </p>
           )}
+        </div>
         </div>
 
         {hayEnteroAgotado && (

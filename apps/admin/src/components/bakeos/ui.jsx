@@ -1,3 +1,5 @@
+import { useLocation } from 'react-router-dom'
+import { nombreDePantalla } from './LayoutBakeOS'
 import { useAhora } from '../../lib/datos'
 import { fechaPortada } from '../../utils/formato'
 
@@ -57,11 +59,14 @@ export function Kpi({ icono: Icono, tono = 'naranja', etiqueta, valor, detalle }
 /** Portada de cada sección: fecha en hora de Lima (naranja), título grande y subtítulo. */
 export function Portada({ titulo, subtitulo, children }) {
   const ahora = useAhora(30_000)
+  const { pathname } = useLocation()
   return (
-    <section className="pb-1 pt-5">
-      <p className="text-[11px] font-bold tracking-wider text-acento-oscuro">{fechaPortada(ahora)}</p>
-      <h1 className="mt-3 text-[28px] font-bold leading-tight tracking-tight">{titulo}</h1>
-      {subtitulo && <p className="mt-1 text-sm text-gris">{subtitulo}</p>}
+    // En celular el nombre de la pantalla ya está en la barra de arriba: sin fecha ni subtítulo, y el título solo
+    // para lectores de pantalla (salvo que sea un saludo u otro texto propio, que se muestra chico).
+    <section className={`${titulo === nombreDePantalla(pathname) ? 'pt-0' : 'pt-3'} pb-1 md:pt-5`}>
+      <p className="hidden text-[11px] font-bold tracking-wider text-acento-oscuro md:block">{fechaPortada(ahora)}</p>
+      <h1 className={`${titulo === nombreDePantalla(pathname) ? 'sr-only md:not-sr-only' : ''} text-base font-semibold leading-tight tracking-tight text-gris md:mt-3 md:text-[28px] md:font-bold md:text-tinta`}>{titulo}</h1>
+      {subtitulo && <p className="mt-1 hidden text-sm text-gris md:block">{subtitulo}</p>}
       {children}
     </section>
   )

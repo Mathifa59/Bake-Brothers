@@ -290,7 +290,7 @@ export default function Ordenes() {
         </Tarjeta>
       )}
 
-      <div role="tablist" aria-label="Órdenes" className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-borde/60 p-1">
+      <div role="tablist" aria-label="Órdenes" className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-borde/60 p-1 md:max-w-md">
         {PESTANAS.map((p) => (
           <button
             key={p.id}
