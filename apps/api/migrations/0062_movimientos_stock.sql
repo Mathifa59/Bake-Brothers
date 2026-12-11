@@ -14,7 +14,8 @@
 --     guarda la cantidad completa y `faltante` = lo que salió sin stock registrado. La vista `stock_faltantes` lo
 --     suma por local, día de Lima y turno de caja, para mostrarlo en el cierre como diferencia a explicar.
 --   · Red de seguridad: CUALQUIER cambio directo de `stock.cantidad` (pantalla Stock, porcionado, salidas a calle,
---     producido, o una consulta suelta) queda como movimiento `ajuste` «cambio directo en stock» con la diferencia.
+--     producido, o una consulta suelta) queda como movimiento `ajuste` con la diferencia: «conteo manual» si lo
+--     cambió una persona desde el panel (pantalla Stock), «cambio directo en stock» si fue otra cosa.
 --     La Entrega B pasa cada una de esas escrituras a su movimiento con tipo y referencia propios.
 --   · Saldo inicial: esta migración anota un `ajuste` «saldo inicial» por cada fila con conteo, para que la suma de
 --     movimientos coincida con el saldo de hoy.
@@ -143,8 +144,10 @@ begin
   perform set_config('app.stock_solo_anotar', '1', true);
   insert into stock_movimientos (tenant_id, sede_id, product_id, product_size_id, tipo, cantidad, motivo, saldo_despues, creado_por)
   select p.tenant_id, new.sede_id, new.product_id, new.product_size_id, 'ajuste', diferencia,
-         case when tg_op = 'INSERT' or old.cantidad is null then 'conteo inicial' else 'cambio directo en stock' end,
-         new.cantidad, auth.uid()
+         case when auth.uid() is not null then 'conteo manual'  -- la pantalla Stock (sesión de una persona del panel)
+              when tg_op = 'INSERT' or old.cantidad is null then 'conteo inicial'
+              else 'cambio directo en stock' end,
+         new.cantidad, (select u.id from auth.users u where u.id = auth.uid())
     from products p where p.id = new.product_id;
   perform set_config('app.stock_solo_anotar', '0', true);
   return new;

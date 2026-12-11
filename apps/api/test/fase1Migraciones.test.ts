@@ -79,6 +79,17 @@ describe.skipIf(!hayBase)('Fase 1: movimientos de stock, canje, cobros y caja', 
     expect((await stock()).cantidad).toBe(5)
   })
 
+  it('0062: un conteo desde la pantalla Stock (sesión del panel) queda como «conteo manual»', async () => {
+    await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: '00000000-0000-4000-8000-0000000000f1', role: 'authenticated' })])
+    await c.query(`update stock set cantidad = 12 where sede_id = $1 and product_id = $2 and product_size_id is null`, [s, p])
+    await c.query(`select set_config('request.jwt.claims', '', true)`)
+    const m = await c.query(
+      `select tipo, motivo, saldo_despues from stock_movimientos where sede_id = $1 and product_id = $2 and motivo = 'conteo manual'`,
+      [s, p]
+    )
+    expect(m.rows[0]).toEqual({ tipo: 'ajuste', motivo: 'conteo manual', saldo_despues: 12 })
+  })
+
   it('0062: el signo lo decide el tipo, merma y ajuste exigen motivo, y el historial no se edita', async () => {
     expect(await falla(`insert into stock_movimientos (tenant_id, sede_id, product_id, tipo, cantidad) values ($1,$2,$3,'venta',3)`, [t, s, p])).toMatch(/stock_movimientos_signo/)
     expect(await falla(`insert into stock_movimientos (tenant_id, sede_id, product_id, tipo, cantidad) values ($1,$2,$3,'merma',-1)`, [t, s, p])).toMatch(/ajuste_con_motivo/)
