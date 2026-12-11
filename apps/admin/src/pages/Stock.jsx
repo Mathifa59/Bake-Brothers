@@ -394,7 +394,7 @@ export default function Stock() {
           secciones.map((s) => (
             <section key={s.tipo} aria-label={s.tipo} className="pt-2">
               <h2 className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-gris">{s.tipo}</h2>
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {s.productos.map((p) => (
                   <Tarjeta key={p.id} className="p-3">
                     <div className="flex items-center gap-2.5">

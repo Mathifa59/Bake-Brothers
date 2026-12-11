@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { crearPedidoDashboard, obtenerComprobantePdfUrl } from '../lib/apiClient'
 import { Portada } from '../components/bakeos/ui'
+import BarraRegistrar from '../components/ordenes/BarraRegistrar'
 import { fechaDeLaDireccion, localDeLaDireccion, textoRegistrandoPara, volverAOrdenes } from '../utils/ordenes'
 
 // FotoProducto (components/bakeos): foto con respaldo a un ícono si no hay o no carga.
@@ -655,14 +656,19 @@ export default function NuevoPedido() {
         </section>
       </div>
 
-      <div className="mt-6 flex justify-end">
-        <button
+      {/* Fijo abajo: en celular el formulario es largo y el botón tiene que estar siempre a mano. */}
+      <div className="mt-6">
+        <BarraRegistrar
           onClick={enviar}
-          disabled={!puedeEnviar || enviando}
-          className="rounded-full bg-tinta px-6 py-3 text-sm font-bold text-white hover:bg-black disabled:opacity-40"
-        >
-          {enviando ? 'Registrando…' : 'Registrar pedido'}
-        </button>
+          deshabilitado={!puedeEnviar || enviando}
+          texto={enviando ? 'Registrando…' : 'Registrar pedido'}
+          destino={rutaVolver ? textoRegistrandoPara(fechaDeLaDireccion(fechaEntrega), nombreSede) : null}
+          resumen={
+            items.length === 0
+              ? 'Agrega al menos un producto.'
+              : `${items.length} ${items.length === 1 ? 'producto' : 'productos'}${fechaEntrega ? '' : ' · falta la fecha de entrega'}`
+          }
+        />
       </div>
       </div>
     </>

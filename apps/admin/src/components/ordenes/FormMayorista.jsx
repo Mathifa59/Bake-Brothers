@@ -233,9 +233,10 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
             {total === 0 && 'Sin cantidades'}
           </span>
         </div>
-        <ul className="divide-y divide-borde rounded-2xl border border-borde bg-hueso">
+        {/* Desde tablet los sabores van en columnas: se ven todos a la vez sin desperdiciar el ancho. */}
+        <ul className="grid gap-px overflow-hidden rounded-2xl border border-borde bg-borde md:grid-cols-2 xl:grid-cols-3">
           {empanadas.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <li key={p.id} className="flex items-center justify-between gap-2 bg-hueso px-3 py-2">
               <span className="min-w-0 text-[15px] font-medium leading-snug">{saborCorto(p.nombre)}</span>
               <Stepper
                 valor={cant[clave(p.id, tamano)] ?? 0}

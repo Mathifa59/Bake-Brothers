@@ -111,14 +111,19 @@ export default function Resumen() {
         subtitulo={`Aquí tienes el pulso de ${perfil?.rol === 'admin' ? 'Bake Brothers' : (perfil?.sedeNombre ?? 'tu sede')} para tomar decisiones rápidas.`}
       />
 
-      <TarjetaAlertas alertas={alertas} error={errorAlertas} ahora={ahora} />
+      {/* Celular: prioridades arriba de los números. Desde 1280 px: números y gráfico a la izquierda, prioridades al lado. */}
+      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] xl:items-start xl:gap-6">
+      <div className="xl:order-2 xl:sticky xl:top-24">
+        <TarjetaAlertas alertas={alertas} error={errorAlertas} ahora={ahora} />
+      </div>
 
+      <div className="min-w-0 xl:order-1">
       {error && <ErrorCarga mensaje={error} />}
       {!datos && !error && <Cargando />}
 
       {datos && (
         <>
-          <div className="mt-5 grid grid-cols-2 gap-3">
+          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi
               icono={BarChart3}
               etiqueta="Ventas de hoy"
@@ -172,6 +177,8 @@ export default function Resumen() {
           </Tarjeta>
         </>
       )}
+      </div>
+      </div>
     </>
   )
 }

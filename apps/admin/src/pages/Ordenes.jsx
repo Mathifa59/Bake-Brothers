@@ -334,7 +334,7 @@ export default function Ordenes() {
                 {ordenes.length === 0 ? (
                   <Tarjeta className="text-center text-sm text-gris">No hay órdenes para esa fecha{sedeId ? ` en ${nombreLocal ?? 'este local'}` : ''}. Registra una en Mayorista o Rappi.</Tarjeta>
                 ) : (
-                  <ul className="space-y-2.5">
+                  <ul className="grid gap-2.5 xl:grid-cols-2 2xl:grid-cols-3">
                     {ordenes.map((o) => (
                       <TarjetaOrden key={o.numero} orden={o} onAnular={anular} anulando={anulando} />
                     ))}

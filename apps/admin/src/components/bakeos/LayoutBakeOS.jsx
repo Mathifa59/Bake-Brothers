@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Bell, LogOut } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
@@ -6,6 +6,12 @@ import { AlertasProvider, useAlertas } from '../../context/AlertasContext'
 import { AvisosProvider, useAvisos } from '../../context/AvisosContext'
 import { SECCIONES_ACTIVAS } from '../../config/secciones'
 import { nombreDePerfiles, puedeVerRuta, rutaInicial } from '@bakebrothers/domain'
+
+/**
+ * El marco de TODAS las pantallas (menú, encabezado y contenido usan el mismo, así quedan alineados): ancho fluido
+ * hasta 1600 px, con márgenes que crecen con la pantalla. Es el que estrenó Conversaciones.
+ */
+export const MARCO = 'mx-auto w-full max-w-[1600px] px-4 sm:px-6 xl:px-10'
 
 /** Contador naranja (el naranja oscuro, para que el número blanco se lea: contraste AA). */
 function Contador({ n, className = '' }) {
@@ -48,6 +54,27 @@ function MenuSecciones() {
   const { pathname } = useLocation()
   const contenedor = useRef(null)
   const seccionesVisibles = SECCIONES_ACTIVAS.filter((s) => puedeVerRuta(perfil?.perfiles, s.ruta))
+  // En celular el menú se desliza: un degradado en el borde avisa que hay más secciones de ese lado.
+  const [mas, setMas] = useState({ izquierda: false, derecha: false })
+
+  useEffect(() => {
+    const el = contenedor.current
+    if (!el) return
+    const medir = () => {
+      const desliza = el.scrollWidth - el.clientWidth > 2
+      setMas({
+        izquierda: desliza && el.scrollLeft > 4,
+        derecha: desliza && el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+      })
+    }
+    medir()
+    el.addEventListener('scroll', medir, { passive: true })
+    window.addEventListener('resize', medir)
+    return () => {
+      el.removeEventListener('scroll', medir)
+      window.removeEventListener('resize', medir)
+    }
+  }, [seccionesVisibles.length])
 
   useEffect(() => {
     const activo = contenedor.current?.querySelector('[aria-current="page"]')
@@ -56,23 +83,33 @@ function MenuSecciones() {
 
   return (
     <nav aria-label="Secciones" className="sticky top-0 z-30 border-b border-borde bg-crema/95 backdrop-blur">
-      <div
-        ref={contenedor}
-        className="sin-barra-scroll mx-auto flex max-w-5xl gap-1 overflow-x-auto px-3 py-2 md:max-w-7xl md:flex-wrap md:justify-center md:overflow-visible"
-      >
-        {seccionesVisibles.map((s) => (
-          <ItemMenu key={s.ruta} seccion={s} contador={s.conAlertas ? alertas?.total : 0} />
-        ))}
+      <div className="relative">
+        <div
+          ref={contenedor}
+          className={`sin-barra-scroll flex gap-1 overflow-x-auto py-2 md:flex-wrap md:justify-center md:overflow-visible ${MARCO}`}
+        >
+          {seccionesVisibles.map((s) => (
+            <ItemMenu key={s.ruta} seccion={s} contador={s.conAlertas ? alertas?.total : 0} />
+          ))}
+        </div>
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-crema to-transparent transition-opacity duration-200 md:hidden ${mas.izquierda ? 'opacity-100' : 'opacity-0'}`}
+        />
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-crema via-crema/80 to-transparent transition-opacity duration-200 md:hidden ${mas.derecha ? 'opacity-100' : 'opacity-0'}`}
+        />
       </div>
     </nav>
   )
 }
 
-function Encabezado({ anchoCompleto }) {
+function Encabezado() {
   const { logout, perfil } = useAuth()
   const { sinVer } = useAvisos()
   return (
-    <header className={`mx-auto flex items-center justify-between px-4 pt-3 ${anchoCompleto ? 'max-w-none lg:px-6' : 'max-w-5xl'}`}>
+    <header className={`flex items-center justify-between pt-3 ${MARCO}`}>
       <Link to={rutaInicial(perfil?.perfiles)} className="flex items-center gap-2.5" aria-label="Bake OS — inicio">
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-tinta text-[13px] font-bold text-white">B</span>
         <span className="text-sm font-semibold">Bake OS</span>
@@ -109,16 +146,16 @@ export default function LayoutBakeOS({ children }) {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
-  // Conversaciones usa todo el ancho de la pantalla (lista + chat lado a lado en escritorio).
-  const anchoCompleto = pathname.startsWith('/conversaciones')
+  // Conversaciones ocupa el alto de la pantalla (lista + chat lado a lado): sin el aire de abajo de las demás.
+  const pantallaCompleta = pathname.startsWith('/conversaciones')
 
   return (
     <AlertasProvider>
       <AvisosProvider>
-        <div className={`min-h-screen ${anchoCompleto ? 'pb-4' : 'pb-16'}`}>
+        <div className={`min-h-screen ${pantallaCompleta ? 'pb-4' : 'pb-16'}`}>
           <MenuSecciones />
-          <Encabezado anchoCompleto={anchoCompleto} />
-          <main className={`mx-auto px-4 ${anchoCompleto ? 'max-w-none lg:px-6' : 'max-w-5xl'}`}>{children}</main>
+          <Encabezado />
+          <main className={MARCO}>{children}</main>
         </div>
       </AvisosProvider>
     </AlertasProvider>

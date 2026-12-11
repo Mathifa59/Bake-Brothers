@@ -115,8 +115,10 @@ export default function Clientes() {
 
       {datos && (
         <>
+          {/* Desde 1280 px el resumen y los segmentos van lado a lado. */}
+          <div className="xl:grid xl:grid-cols-2 xl:items-stretch xl:gap-4">
           {completo ? (
-            <Hero className="mt-5">
+            <Hero className="mt-5 xl:mt-4">
               <span className="grid h-12 w-12 place-items-center rounded-full border border-white/20 text-acento">
                 <Users size={22} aria-hidden="true" />
               </span>
@@ -175,8 +177,9 @@ export default function Clientes() {
               )}
             </Tarjeta>
           )}
+          </div>
 
-          <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]">
             <Tarjeta className="p-0">
               <p className="px-4 pt-4 text-[10.5px] font-bold uppercase tracking-wide text-gris">
                 {segmentoId ? SEGMENTOS.find((s) => s.id === segmentoId).titulo : completo ? 'Todos los clientes' : 'Clientes'} · {filtrados.length.toLocaleString('es-PE')}
