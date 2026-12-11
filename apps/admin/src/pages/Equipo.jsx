@@ -28,7 +28,7 @@ export default function Equipo() {
 
   return (
     <div className="pb-10">
-      <Portada titulo="Equipo" subtitulo="Las cuentas de quienes usan Bake OS: qué ven, en qué local y qué avisos reciben." accion={false}>
+      <Portada titulo="Equipo" subtitulo="Las cuentas de quienes usan Bake OS: qué ven, en qué local y qué avisos reciben.">
         <button
           type="button"
           onClick={() => setCreando(true)}

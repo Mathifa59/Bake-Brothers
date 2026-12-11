@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { veTodosLosLocales } from '@bakebrothers/domain'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Plus } from 'lucide-react'
 import { CORTE_HORA, CORTE_MINUTO, CORTE_TEXTO, estadoEquipo, evaluarCorteOrden, fechaLimaISO, sumarDiasISO } from '@bakebrothers/domain'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { actualizarEstadoPedido, traerTodo, useAhora, useDatosVivos } from '../lib/datos'
 import { fechaCorta, formatoPrecio } from '../utils/formato'
-import { mensajeDeError, ordenarEmpanadas } from '../utils/ordenes'
+import { fechaDeLaDireccion, localDeLaDireccion, mensajeDeError, ordenarEmpanadas, textoRegistrandoPara } from '../utils/ordenes'
 import { Cargando, ErrorCarga, Pill, Portada, Tarjeta } from '../components/bakeos/ui'
 import FormMayorista from '../components/ordenes/FormMayorista'
 import FormRappi from '../components/ordenes/FormRappi'
@@ -23,21 +23,31 @@ const CANAL = {
   mayorista: { texto: 'Mayorista', tono: 'lila' },
   rappi: { texto: 'Rappi', tono: 'prioridad' },
   presencial: { texto: 'Encargo', tono: 'neutro' },
+  whatsapp: { texto: 'Encargo · WhatsApp', tono: 'neutro' },
+  web: { texto: 'Encargo · Web', tono: 'neutro' },
+  instagram: { texto: 'Encargo · Instagram', tono: 'neutro' },
+  facebook: { texto: 'Encargo · Facebook', tono: 'neutro' },
 }
 
 const TONO_ESTADO = { Confirmado: 'neutro', 'En preparación': 'prioridad', Listo: 'ok', Despachado: 'ok', Anulado: 'neutro', 'Por pagar': 'prioridad' }
 
-async function cargarOrdenes(fecha) {
-  return traerTodo(() =>
-    supabase
+/**
+ * Las órdenes del día con el MISMO criterio que la hoja impresa (API, planProduccionDia.ts): todos los canales
+ * —mayoristas, Rappi y los encargos de WhatsApp, web, redes y presenciales—, sin borradores, y del local elegido
+ * («Todos» = sin filtro). Las anuladas se muestran atenuadas (la hoja no las imprime).
+ */
+async function cargarOrdenes(fecha, sedeId) {
+  return traerTodo(() => {
+    let q = supabase
       .from('orders')
       .select(
         'numero, estado, canal, horario_entrega, total, total_pendiente, fuera_de_corte, referencia_externa, nota, sedes(nombre), customers(nombre), order_items(nombre_producto, tamano, cantidad)'
       )
       .eq('fecha_entrega', fecha)
-      .in('canal', ['mayorista', 'rappi', 'presencial'])
-      .order('horario_entrega', { ascending: true })
-  )
+      .neq('estado', 'draft')
+    if (sedeId) q = q.eq('sede_id', sedeId)
+    return q.order('horario_entrega', { ascending: true })
+  })
 }
 
 async function cargarCatalogo() {
@@ -116,18 +126,65 @@ export default function Ordenes() {
   const ahora = useAhora(30_000)
   const hoy = fechaLimaISO(ahora)
   const manana = sumarDiasISO(hoy, 1)
-  const [pestana, setPestana] = useState('lista')
-  const [fecha, setFecha] = useState(manana)
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
   const [sedes, setSedes] = useState([])
-  const [sedeId, setSedeId] = useState(eligeLocal ? '' : (perfil?.sedeId ?? ''))
   const [errorAccion, setErrorAccion] = useState(null)
   const [anulando, setAnulando] = useState(null)
 
-  // Mientras nadie elija otra fecha, la que se mira es «mañana»: el día en que se trabaja esta lista.
-  const [fechaManual, setFechaManual] = useState(false)
+  // La fecha, el local y la pestaña viven en la dirección (/ordenes?fecha=…&local=…&ver=…): sobreviven a recargar,
+  // viajan a Nuevo pedido y vuelven. Sin fecha en la dirección se mira «mañana», el día en que se trabaja esta lista.
+  const fecha = fechaDeLaDireccion(params.get('fecha')) ?? manana
+  const pestana = PESTANAS.some((p) => p.id === params.get('ver')) ? params.get('ver') : 'lista'
+  const localElegido = localDeLaDireccion(params.get('local'))
+  // Administración arranca en el primer local (como siempre); el perfil Órdenes no se filtra por local: «Todos».
+  const localPorDefecto = perfil?.rol === 'admin' ? (sedes[0]?.id ?? '') : ''
+  const sedeId = eligeLocal ? (localElegido === 'todos' ? '' : (localElegido ?? localPorDefecto)) : (perfil?.sedeId ?? '')
+  const nombreLocal = eligeLocal ? (sedes.find((s) => s.id === sedeId)?.nombre ?? null) : (perfil?.sedeNombre ?? null)
+  const destino = textoRegistrandoPara(fecha, nombreLocal)
+
+  const cambiar = useCallback(
+    (cambios) =>
+      setParams(
+        (actual) => {
+          const nuevo = new URLSearchParams(actual)
+          for (const [k, v] of Object.entries(cambios)) {
+            if (v === null || v === undefined || v === '') nuevo.delete(k)
+            else nuevo.set(k, v)
+          }
+          return nuevo
+        },
+        { replace: true }
+      ),
+    [setParams]
+  )
+  const elegirFecha = (f) => cambiar({ fecha: f === manana ? null : f })
+
+  // Una orden a medio llenar no se pierde al cambiar de fecha, local o pestaña (los formularios quedan montados);
+  // solo al salir de Órdenes, y para eso se pregunta antes.
+  const [pendientes, setPendientes] = useState({ mayorista: false, rappi: false })
+  const marcarMayorista = useCallback((v) => setPendientes((p) => (p.mayorista === v ? p : { ...p, mayorista: v })), [])
+  const marcarRappi = useCallback((v) => setPendientes((p) => (p.rappi === v ? p : { ...p, rappi: v })), [])
+  const hayPendiente = pendientes.mayorista || pendientes.rappi
   useEffect(() => {
-    if (!fechaManual) setFecha(manana)
-  }, [manana, fechaManual])
+    if (!hayPendiente) return
+    const avisar = (e) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', avisar)
+    return () => window.removeEventListener('beforeunload', avisar)
+  }, [hayPendiente])
+
+  // «Nuevo encargo» abre Nuevo pedido con esta fecha y este local, y trae de vuelta a esta misma vista.
+  const volver = `/ordenes?${new URLSearchParams({ fecha, ...(eligeLocal ? { local: sedeId || 'todos' } : {}) }).toString()}`
+  const irANuevoEncargo = (e) => {
+    e.preventDefault()
+    if (hayPendiente && !window.confirm('Tienes una orden a medio llenar en Mayorista o Rappi. Si sales, se pierde. ¿Salir igual?')) return
+    const q = new URLSearchParams({ fecha, volver })
+    if (eligeLocal && sedeId) q.set('local', sedeId)
+    navigate(`/nuevo-pedido?${q.toString()}`)
+  }
 
   useEffect(() => {
     if (!eligeLocal) return
@@ -136,14 +193,10 @@ export default function Ordenes() {
       .select('id, nombre')
       .eq('activo', true)
       .order('nombre')
-      .then(({ data }) => {
-        setSedes(data ?? [])
-        // Administración arranca en el primer local (como siempre); el perfil Órdenes no se filtra por local: arranca en «Todos».
-        if (data?.length && perfil?.rol === 'admin') setSedeId((s) => s || data[0].id)
-      })
+      .then(({ data }) => setSedes(data ?? []))
   }, [eligeLocal])
 
-  const { datos: ordenes, error, recargar } = useDatosVivos(() => cargarOrdenes(fecha), { tablas: ['orders'], deps: [fecha] })
+  const { datos: ordenes, error, recargar } = useDatosVivos(() => cargarOrdenes(fecha, sedeId), { tablas: ['orders'], deps: [fecha, sedeId] })
   const { datos: catalogo, error: errorCatalogo, recargar: recargarCatalogo } = useDatosVivos(cargarCatalogo)
 
   const corte = useMemo(() => evaluarCorteOrden(ahora, fecha), [ahora, fecha])
@@ -171,7 +224,7 @@ export default function Ordenes() {
 
   return (
     <>
-      <Portada titulo="Órdenes" subtitulo="Mayoristas, Rappi y encargos" accion={false} />
+      <Portada titulo="Órdenes" subtitulo="Mayoristas, Rappi y encargos" />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {[
@@ -182,10 +235,7 @@ export default function Ordenes() {
             key={x.t}
             type="button"
             aria-pressed={fecha === x.f}
-            onClick={() => {
-              setFecha(x.f)
-              setFechaManual(x.f !== manana)
-            }}
+            onClick={() => elegirFecha(x.f)}
             className={`h-11 rounded-full px-4 text-sm font-semibold transition-colors ${fecha === x.f ? 'bg-acento-suave text-acento-oscuro' : 'bg-borde/60 text-gris'}`}
           >
             {x.t}
@@ -199,16 +249,14 @@ export default function Ordenes() {
           type="date"
           value={fecha}
           onChange={(e) => {
-            if (!e.target.value) return
-            setFecha(e.target.value)
-            setFechaManual(e.target.value !== manana)
+            if (fechaDeLaDireccion(e.target.value)) elegirFecha(e.target.value)
           }}
           className="h-11 rounded-full border border-borde bg-hueso px-3 text-sm outline-none focus:border-acento"
         />
         {eligeLocal && sedes.length > 0 && (
           <select
             value={sedeId}
-            onChange={(e) => setSedeId(e.target.value)}
+            onChange={(e) => cambiar({ local: e.target.value || 'todos' })}
             aria-label="Local"
             className="h-11 rounded-full border border-borde bg-hueso px-3 text-sm font-semibold outline-none focus:border-acento"
           >
@@ -248,7 +296,7 @@ export default function Ordenes() {
             key={p.id}
             role="tab"
             aria-selected={pestana === p.id}
-            onClick={() => setPestana(p.id)}
+            onClick={() => cambiar({ ver: p.id === 'lista' ? null : p.id })}
             className={`h-11 rounded-lg text-sm font-semibold transition-colors ${pestana === p.id ? 'bg-tinta text-white' : 'text-gris'}`}
           >
             {p.etiqueta}
@@ -273,14 +321,18 @@ export default function Ordenes() {
                   <p className="text-sm text-gris">
                     {ordenes.filter((o) => o.estado !== 'cancelled').length} orden(es) para {fecha === hoy ? 'hoy' : fecha === manana ? 'mañana' : fechaCorta(fecha)}
                   </p>
-                  <Link to="/nuevo-pedido" className="flex h-10 items-center gap-1.5 rounded-xl border border-tinta px-3 text-xs font-semibold text-tinta">
+                  <Link
+                    to="/nuevo-pedido"
+                    onClick={irANuevoEncargo}
+                    className="flex h-10 items-center gap-1.5 rounded-xl border border-tinta px-3 text-xs font-semibold text-tinta"
+                  >
                     <Plus size={14} aria-hidden="true" />
                     Nuevo encargo
                   </Link>
                 </div>
                 <ImprimirHojas fecha={fecha} sedeId={sedeId} esAdmin={eligeLocal} />
                 {ordenes.length === 0 ? (
-                  <Tarjeta className="text-center text-sm text-gris">No hay órdenes para esa fecha. Registra una en Mayorista o Rappi.</Tarjeta>
+                  <Tarjeta className="text-center text-sm text-gris">No hay órdenes para esa fecha{sedeId ? ` en ${nombreLocal ?? 'este local'}` : ''}. Registra una en Mayorista o Rappi.</Tarjeta>
                 ) : (
                   <ul className="space-y-2.5">
                     {ordenes.map((o) => (
@@ -295,27 +347,38 @@ export default function Ordenes() {
 
         {pestana !== 'lista' && errorCatalogo && <ErrorCarga mensaje={errorCatalogo} />}
         {pestana !== 'lista' && !catalogo && !errorCatalogo && <Cargando texto="Cargando catálogo…" />}
-        {pestana === 'mayorista' && catalogo && (
-          <FormMayorista
-            key={`${fecha}-${sedeId}`}
-            empanadas={catalogo.empanadas}
-            postres={catalogo.postres}
-            mayoristas={catalogo.mayoristas}
-            fecha={fecha}
-            corte={corte}
-            sedeId={eligeLocal ? sedeId : undefined}
-            onRegistrada={alRegistrar}
-          />
+        {pestana !== 'lista' && (
+          <p className="mb-3 rounded-xl border border-acento/40 bg-acento-suave px-3 py-2.5 text-sm font-semibold text-acento-oscuro" aria-live="polite">
+            {destino}
+          </p>
         )}
-        {pestana === 'rappi' && catalogo && (
-          <FormRappi
-            key={`${fecha}-${sedeId}`}
-            productos={catalogo.todos}
-            fecha={fecha}
-            corte={corte}
-            sedeId={eligeLocal ? sedeId : undefined}
-            onRegistrada={alRegistrar}
-          />
+        {catalogo && (
+          <div hidden={pestana !== 'mayorista'}>
+            <FormMayorista
+              empanadas={catalogo.empanadas}
+              postres={catalogo.postres}
+              mayoristas={catalogo.mayoristas}
+              fecha={fecha}
+              corte={corte}
+              sedeId={eligeLocal ? sedeId : undefined}
+              destino={destino}
+              onPendiente={marcarMayorista}
+              onRegistrada={alRegistrar}
+            />
+          </div>
+        )}
+        {catalogo && (
+          <div hidden={pestana !== 'rappi'}>
+            <FormRappi
+              productos={catalogo.todos}
+              fecha={fecha}
+              corte={corte}
+              sedeId={eligeLocal ? sedeId : undefined}
+              destino={destino}
+              onPendiente={marcarRappi}
+              onRegistrada={alRegistrar}
+            />
+          </div>
         )}
       </div>
     </>

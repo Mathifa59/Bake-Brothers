@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { registrarOrdenRappi } from '../../lib/apiClient'
 import { mensajeDeError } from '../../utils/ordenes'
@@ -11,7 +11,7 @@ import { CORTE_TEXTO } from '@bakebrothers/domain'
  * Registro rápido de la orden de la tablet de Rappi: número de orden, productos y el total tal cual lo dice la
  * tablet (los precios de Rappi no son los de la carta, por eso las líneas van sin precio).
  */
-export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeId }) {
+export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeId, destino, onPendiente }) {
   const [referencia, setReferencia] = useState('')
   const [hora, setHora] = useState('')
   const [lineas, setLineas] = useState([])
@@ -20,6 +20,11 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
   const [hecho, setHecho] = useState(null)
+
+  const pendiente = !hecho && Boolean(referencia.trim() || lineas.length > 0 || String(total).trim() || nota.trim())
+  useEffect(() => {
+    onPendiente?.(pendiente)
+  }, [pendiente, onPendiente])
 
   const totalNum = Number(String(total).replace(',', '.'))
   const listo = referencia.trim() && lineas.length > 0 && Number.isFinite(totalNum) && totalNum > 0
@@ -148,6 +153,7 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
         deshabilitado={!listo || enviando}
         texto={enviando ? 'Registrando…' : 'Registrar orden de Rappi'}
         resumen={listo ? `Orden ${referencia.trim()} · S/ ${totalNum.toFixed(2)}` : 'Falta el n.º de orden, un producto y el total.'}
+        destino={destino}
       />
     </form>
   )

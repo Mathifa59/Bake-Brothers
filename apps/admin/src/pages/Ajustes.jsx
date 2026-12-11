@@ -94,7 +94,7 @@ export default function Ajustes() {
   const esAdmin = perfil?.rol === 'admin'
   return (
     <>
-      <Portada titulo="Ajustes" subtitulo="Bot de WhatsApp y avisos" accion={false} />
+      <Portada titulo="Ajustes" subtitulo="Bot de WhatsApp y avisos" />
       <div className="space-y-4 py-4 pb-10">
         {configuracion.error && !configuracion.config && (
           <ErrorCarga mensaje={`No se pudo leer la configuración del bot: ${configuracion.error}`} />

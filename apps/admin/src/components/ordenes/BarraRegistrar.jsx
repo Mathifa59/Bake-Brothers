@@ -3,9 +3,10 @@
  * mano, sin bajar hasta el final. Va pegada al borde inferior de la pantalla (respeta la barra del sistema del
  * celular) y deja ver un resumen de lo que se va a registrar.
  */
-export default function BarraRegistrar({ deshabilitado, texto, resumen }) {
+export default function BarraRegistrar({ deshabilitado, texto, resumen, destino }) {
   return (
     <div className="sticky bottom-0 z-20 -mx-4 border-t border-borde bg-crema/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur">
+      {destino && <p className="mb-1 text-center text-xs font-semibold text-acento-oscuro">{destino}</p>}
       {resumen && (
         <p className="mb-2 text-center text-xs text-gris" aria-live="polite">
           {resumen}

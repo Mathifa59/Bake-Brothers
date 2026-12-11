@@ -48,7 +48,7 @@ export default function Unidades() {
 
   return (
     <div className="pb-10">
-      <Portada titulo="Unidades" subtitulo="Lo que sale de producción para la calle y los mayoristas, a precio interno." accion={false} />
+      <Portada titulo="Unidades" subtitulo="Lo que sale de producción para la calle y los mayoristas, a precio interno." />
 
       {pestanas.length > 1 && (
         <div className="mt-5 grid gap-1.5 rounded-xl bg-borde/60 p-1" style={{ gridTemplateColumns: `repeat(${pestanas.length}, minmax(0, 1fr))` }} role="tablist" aria-label="Unidades">

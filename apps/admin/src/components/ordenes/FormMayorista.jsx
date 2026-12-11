@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, History } from 'lucide-react'
 import { registrarOrdenMayorista, ultimaOrdenMayorista } from '../../lib/apiClient'
 import { aOpcionDeHora, mensajeDeError, saborCorto } from '../../utils/ordenes'
@@ -16,7 +16,7 @@ const clave = (id, tamano) => `${id}|${tamano}`
  * cantidad por sabor y una línea de postres. «Repetir el anterior» carga lo de su última orden. El precio no se
  * pide: queda por cotizar. Pasado el corte de las 11:00 p. m. se avisa, pero se registra igual.
  */
-export default function FormMayorista({ empanadas, postres, mayoristas, fecha, corte, onRegistrada, sedeId }) {
+export default function FormMayorista({ empanadas, postres, mayoristas, fecha, corte, onRegistrada, sedeId, destino, onPendiente }) {
   const [clienteId, setClienteId] = useState('')
   const [nombreNuevo, setNombreNuevo] = useState('')
   const [hora, setHora] = useState('7:30 am')
@@ -37,6 +37,12 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
     return por
   }, [cant])
   const total = resumen.Mediana + resumen.Grande
+
+  // Órdenes avisa antes de salir de la pantalla si hay una orden a medio llenar (cambiar de fecha o pestaña ya no la borra).
+  const pendiente = !hecho && Boolean(clienteId || nombreNuevo.trim() || total > 0 || lineasPostres.length > 0 || nota.trim())
+  useEffect(() => {
+    onPendiente?.(pendiente)
+  }, [pendiente, onPendiente])
 
   const elegirCliente = (id) => {
     setClienteId(id)
@@ -272,6 +278,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
       <BarraRegistrar
         deshabilitado={!listo || enviando}
         texto={enviando ? 'Registrando…' : 'Registrar orden'}
+        destino={destino}
         resumen={total > 0 || lineasPostres.length > 0 ? `${total > 0 ? `${total} ${total === 1 ? 'empanada' : 'empanadas'}` : ''}${total > 0 && lineasPostres.length > 0 ? ' · ' : ''}${lineasPostres.length > 0 ? `${lineasPostres.length} postre(s)` : ''} · total por cotizar` : 'El total queda por cotizar.'}
       />
     </form>

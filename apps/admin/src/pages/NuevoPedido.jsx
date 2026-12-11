@@ -1,12 +1,13 @@
 import FotoProducto from '../components/bakeos/FotoProducto'
 import { veTodosLosLocales } from '@bakebrothers/domain'
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { mismoTelefono, normalizarTelefono, telefonoLegible, ultimos9 } from '@bakebrothers/domain'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { crearPedidoDashboard, obtenerComprobantePdfUrl } from '../lib/apiClient'
 import { Portada } from '../components/bakeos/ui'
+import { fechaDeLaDireccion, localDeLaDireccion, textoRegistrandoPara, volverAOrdenes } from '../utils/ordenes'
 
 // FotoProducto (components/bakeos): foto con respaldo a un ícono si no hay o no carga.
 
@@ -81,6 +82,11 @@ export default function NuevoPedido() {
   // «Crear pedido» desde Conversaciones llega con ?telefono=…&nombre=…: se carga el cliente (si ya existe, el
   // registrado; si no, uno nuevo con ese teléfono y el nombre que se conozca) para no volver a escribirlo.
   const [params] = useSearchParams()
+  // «Nuevo encargo» desde Órdenes llega con ?fecha=…&local=…&volver=…: se respetan la fecha y el local elegidos allá
+  // y, al terminar, se vuelve a esa misma vista de Órdenes.
+  const fechaDeOrdenes = fechaDeLaDireccion(params.get('fecha'))
+  const localDeOrdenes = localDeLaDireccion(params.get('local'))
+  const volverOrdenes = volverAOrdenes(params.get('volver'))
   const telefonoDeLaConversacion = params.get('telefono')
   const nombreDeLaConversacion = params.get('nombre') ?? ''
   useEffect(() => {
@@ -203,12 +209,12 @@ export default function NuevoPedido() {
   const [direccion, setDireccion] = useState('')
   const [distrito, setDistrito] = useState('')
   const [referencia, setReferencia] = useState('')
-  const [fechaEntrega, setFechaEntrega] = useState('')
+  const [fechaEntrega, setFechaEntrega] = useState(fechaDeOrdenes ?? '')
   const [horario, setHorario] = useState('')
   const [metodoPago, setMetodoPago] = useState('yape')
   const [yaPago, setYaPago] = useState(false)
   const [nota, setNota] = useState('')
-  const [sedeId, setSedeId] = useState(eligeLocal ? '' : perfil?.sedeId ?? '')
+  const [sedeId, setSedeId] = useState(eligeLocal ? (localDeOrdenes && localDeOrdenes !== 'todos' ? localDeOrdenes : '') : perfil?.sedeId ?? '')
 
   // ————————————————————————————————————————————————————————— envío ————
   const [enviando, setEnviando] = useState(false)
@@ -279,6 +285,15 @@ export default function NuevoPedido() {
 
   useEffect(() => () => pdfUrl && URL.revokeObjectURL(pdfUrl), [pdfUrl])
 
+  const nombreSede = eligeLocal ? (sedes.find((s) => s.id === sedeId)?.nombre ?? null) : (perfil?.sedeNombre ?? null)
+  const rutaVolver = useMemo(() => {
+    if (!volverOrdenes) return null
+    const u = new URL(volverOrdenes, window.location.origin)
+    if (fechaDeLaDireccion(fechaEntrega)) u.searchParams.set('fecha', fechaEntrega)
+    if (eligeLocal) u.searchParams.set('local', sedeId || 'todos')
+    return `${u.pathname}${u.search}`
+  }, [volverOrdenes, fechaEntrega, sedeId, eligeLocal])
+
   if (errorCarga) return <p className="p-6 text-sm text-red-600">Error al cargar el catálogo: {errorCarga}</p>
 
   if (resultado) {
@@ -293,9 +308,18 @@ export default function NuevoPedido() {
           {/* Lo que se imprime para el equipo es la hoja del día (Órdenes), no cada pedido: el comprobante suelto
               queda como opción secundaria, solo por si el cliente pide uno. */}
           <div className="mt-5 flex flex-col items-center gap-1">
+            {rutaVolver && (
+              <Link to={rutaVolver} className="mb-1 rounded-full bg-tinta px-5 py-2.5 text-sm font-bold text-white hover:bg-black">
+                Volver a Órdenes
+              </Link>
+            )}
             <button
               onClick={() => setResultado(null)}
-              className="rounded-full bg-tinta px-5 py-2.5 text-sm font-bold text-white hover:bg-black"
+              className={
+                rutaVolver
+                  ? 'py-2 text-sm font-semibold text-tinta underline underline-offset-2'
+                  : 'rounded-full bg-tinta px-5 py-2.5 text-sm font-bold text-white hover:bg-black'
+              }
             >
               Registrar otro pedido
             </button>
@@ -314,8 +338,18 @@ export default function NuevoPedido() {
 
   return (
     <>
-      <Portada titulo="Nuevo pedido" subtitulo="Registra un pedido a mano" accion={false} />
+      <Portada titulo="Nuevo pedido" subtitulo="Registra un pedido a mano" />
       <div className="py-4">
+      {rutaVolver && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-acento/40 bg-acento-suave px-3 py-2.5">
+          <p className="text-sm font-semibold text-acento-oscuro" aria-live="polite">
+            {textoRegistrandoPara(fechaDeLaDireccion(fechaEntrega), nombreSede)}
+          </p>
+          <Link to={rutaVolver} className="text-xs font-semibold text-tinta underline underline-offset-2">
+            Volver a Órdenes
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">

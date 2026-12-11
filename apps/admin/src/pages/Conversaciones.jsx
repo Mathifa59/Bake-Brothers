@@ -106,7 +106,7 @@ export default function Conversaciones() {
   return (
     <>
       <div className={seleccionada ? 'hidden lg:block' : ''}>
-        <Portada titulo="Conversaciones" subtitulo="Chats con clientes: lo que espera a una persona, primero" accion={false} />
+        <Portada titulo="Conversaciones" subtitulo="Chats con clientes: lo que espera a una persona, primero" />
         <AvisoBotApagado />
       </div>
       <div className="py-3 lg:py-4">

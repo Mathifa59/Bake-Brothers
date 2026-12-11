@@ -46,7 +46,7 @@ export default function Avisos() {
 
   return (
     <>
-      <Portada titulo="Avisos" subtitulo="Lo que entró y espera a una persona" accion={false} />
+      <Portada titulo="Avisos" subtitulo="Lo que entró y espera a una persona" />
       <div className="space-y-3 py-4 pb-10">
         <AvisosCelular compacto />
 

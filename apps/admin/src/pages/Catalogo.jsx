@@ -265,7 +265,7 @@ export default function Catalogo({ api = catalogoApi }) {
 
   return (
     <>
-      <Portada titulo="Catálogo" subtitulo="Productos, combos y catering: precios, fotos y qué se ofrece" accion={false} />
+      <Portada titulo="Catálogo" subtitulo="Productos, combos y catering: precios, fotos y qué se ofrece" />
 
       <div role="tablist" aria-label="Qué catálogo" className="mt-4 flex flex-wrap gap-1.5">
         {PESTANAS.map(([v, t]) => (

@@ -85,3 +85,34 @@ export function aOpcionDeHora(texto) {
   else if (sufijo === 'am' && h === 12) h = 0
   return textoDeMinutos(h * 60 + min)
 }
+
+// ——— Fecha y local de Órdenes en la dirección (/ordenes?fecha=…&local=…) ———
+const ISO_FECHA = /^\d{4}-\d{2}-\d{2}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** La fecha de la dirección, solo si es una fecha de calendario real (si no, null). */
+export function fechaDeLaDireccion(valor) {
+  if (!valor || !ISO_FECHA.test(valor)) return null
+  const d = new Date(`${valor}T12:00:00Z`)
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== valor ? null : valor
+}
+
+/** El local de la dirección: un id de local o «todos» (si no, null). */
+export const localDeLaDireccion = (valor) => (valor === 'todos' || (valor && UUID.test(valor)) ? valor : null)
+
+/** Ruta para volver a Órdenes: solo rutas propias de Órdenes (nunca otro sitio). */
+export const volverAOrdenes = (valor) => (valor && /^\/ordenes(\?|$)/.test(valor) ? valor : null)
+
+/** «lunes 15/12» (la fecha es de calendario, sin hora: se lee igual en cualquier huso). */
+export function diaConFecha(iso) {
+  const [y, m, d] = iso.split('-').map(Number)
+  const fecha = new Date(Date.UTC(y, m - 1, d, 12))
+  const dia = new Intl.DateTimeFormat('es-PE', { weekday: 'long', timeZone: 'UTC' }).format(fecha)
+  return `${dia} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`
+}
+
+/** «Registrando para el lunes 15/12 · Cedros» — lo que se ve arriba del formulario y en la barra de registrar. */
+export function textoRegistrandoPara(fechaISO, nombreLocal) {
+  if (!fechaISO) return 'Elige la fecha de entrega'
+  return `Registrando para el ${diaConFecha(fechaISO)} · ${nombreLocal ?? 'sin local (se asigna después)'}`
+}

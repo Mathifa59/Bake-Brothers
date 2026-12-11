@@ -47,17 +47,29 @@ export default function Pedidos() {
     <>
       <Portada titulo={soloDelDia ? 'Pedidos del día' : 'Pedidos'} subtitulo={soloDelDia ? 'Los que se entregan hoy' : 'Seguimiento multicanal'} />
 
-      <label className="mt-4 flex items-center gap-2 rounded-xl border border-borde bg-hueso px-3 py-2.5">
-        <Search size={16} className="text-gris" aria-hidden="true" />
-        <input
-          type="search"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar pedido, cliente o canal"
-          aria-label="Buscar pedido, cliente o canal"
-          className="w-full bg-transparent text-sm outline-none placeholder:text-gris/70"
-        />
-      </label>
+      {/* Buscador y, a su derecha, el único atajo a Nuevo pedido (antes «Acción rápida» en cada pantalla). */}
+      <div className="mt-4 flex items-center gap-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-borde bg-hueso px-3 py-2.5">
+          <Search size={16} className="shrink-0 text-gris" aria-hidden="true" />
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar pedido, cliente o canal"
+            aria-label="Buscar pedido, cliente o canal"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-gris/70"
+          />
+        </label>
+        {puedeCrear && (
+          <Link
+            to="/nuevo-pedido"
+            className="flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-tinta px-3.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span>Nuevo<span className="hidden sm:inline"> pedido</span></span>
+          </Link>
+        )}
+      </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
         {filtros.map((f) => (
@@ -81,14 +93,6 @@ export default function Pedidos() {
             <p className="text-[10.5px] font-bold uppercase tracking-wide text-gris">{soloDelDia ? 'Entrega hoy' : 'Pedidos recientes'}</p>
             <h2 className="mt-1 text-base font-semibold">{soloDelDia ? 'Pedidos de hoy' : 'Seguimiento multicanal'}</h2>
           </div>
-          {puedeCrear && (
-            <Link
-              to="/nuevo-pedido"
-              className="flex shrink-0 items-center gap-1.5 rounded-xl bg-tinta px-3.5 py-2.5 text-xs font-semibold text-white"
-            >
-              <Plus size={14} aria-hidden="true" /> Nuevo pedido
-            </Link>
-          )}
         </div>
 
         {error && <ErrorCarga mensaje={error} />}

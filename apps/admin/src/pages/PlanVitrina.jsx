@@ -139,7 +139,7 @@ export default function PlanVitrina() {
 
   return (
     <>
-      <Portada titulo="Plan de vitrina" subtitulo="Lo que se produce cada día para tener en tienda" accion={false} />
+      <Portada titulo="Plan de vitrina" subtitulo="Lo que se produce cada día para tener en tienda" />
       <Link to="/produccion" className="mt-3 inline-flex h-10 items-center gap-1.5 text-sm font-semibold text-gris">
         <ArrowLeft size={16} aria-hidden="true" />
         Volver a Producción

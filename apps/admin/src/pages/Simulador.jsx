@@ -232,7 +232,7 @@ export default function Simulador() {
       <Portada
         titulo="Simulador del bot"
         subtitulo="Escribe como si fueras un cliente y mira cómo responde el bot real."
-        accion={false}
+       
       />
 
       <div role="note" className="mt-4 flex gap-3 rounded-2xl border border-borde bg-lila-suave/60 p-4 text-sm leading-relaxed">
