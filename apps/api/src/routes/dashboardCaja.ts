@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { fechaLimaISO, tienePerfil } from '@bakebrothers/domain'
-import { withTenantTx } from '../db.js'
+import { contextoTx, withTenantTx } from '../db.js'
 import { exigirPerfil, verificarJwtOperador, type OperadorAutenticado } from '../auth/verificarJwtOperador.js'
 import {
   MEDIOS_CAJA,
@@ -50,7 +50,7 @@ export function dashboardCajaRoutes(app: FastifyInstance) {
     const q = z.object({ sedeId: uuid.optional() }).parse(req.query)
     const sede = sedeDeCaja(req.operador!, q.sedeId)
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    return withTenantTx(req.tenantId, async (client) => ({
+    return withTenantTx(contextoTx(req), async (client) => ({
       ...(await estadoCaja(client, sede.sedeId)),
       personas: await personasParaEntregar(client, sede.sedeId),
     }))
@@ -60,7 +60,7 @@ export function dashboardCajaRoutes(app: FastifyInstance) {
     const b = z.object({ sedeId: uuid.optional(), efectivoInicial: monto }).parse(req.body)
     const sede = sedeDeCaja(req.operador!, b.sedeId)
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const r = await withTenantTx(req.tenantId, (client) =>
+    const r = await withTenantTx(contextoTx(req), (client) =>
       abrirCaja(client, req.tenantId, { sedeId: sede.sedeId, efectivoInicial: b.efectivoInicial, usuarioId: req.operador!.id })
     )
     if (!r.ok) return reply.code(CODIGOS[r.error] ?? 400).send(r)
@@ -73,7 +73,7 @@ export function dashboardCajaRoutes(app: FastifyInstance) {
       .parse(req.body)
     const sede = sedeDeCaja(req.operador!, b.sedeId)
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const r = await withTenantTx(req.tenantId, (client) =>
+    const r = await withTenantTx(contextoTx(req), (client) =>
       registrarMovimientoCaja(client, req.tenantId, { sedeId: sede.sedeId, tipo: b.tipo, monto: b.monto, motivo: b.motivo, usuarioId: req.operador!.id })
     )
     if (!r.ok) return reply.code(CODIGOS[r.error] ?? 400).send(r)
@@ -91,7 +91,7 @@ export function dashboardCajaRoutes(app: FastifyInstance) {
       .parse(req.body)
     const sede = sedeDeCaja(req.operador!, b.sedeId)
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const r = await withTenantTx(req.tenantId, (client) =>
+    const r = await withTenantTx(contextoTx(req), (client) =>
       cerrarCaja(client, { sedeId: sede.sedeId, contado: b.contado, nota: b.nota ?? null, entregadoA: b.entregadoA ?? null, usuarioId: req.operador!.id })
     )
     if (!r.ok) return reply.code(CODIGOS[r.error] ?? 400).send(r)
@@ -102,7 +102,7 @@ export function dashboardCajaRoutes(app: FastifyInstance) {
   app.get('/api/dashboard/caja/turnos', { preHandler: caja }, async (req, reply) => {
     if (!esAdministracion(req.operador!)) return reply.code(403).send({ error: 'SOLO_ADMINISTRACION' })
     const q = z.object({ desde: fecha, hasta: fecha, sedeId: uuid.optional() }).parse(req.query)
-    return withTenantTx(req.tenantId, (client) => historialCaja(client, { desde: q.desde, hasta: q.hasta, sedeId: q.sedeId ?? null }))
+    return withTenantTx(contextoTx(req), (client) => historialCaja(client, { desde: q.desde, hasta: q.hasta, sedeId: q.sedeId ?? null }))
   })
 
   // Un turno (detalle o su cierre impreso). Caja: solo de su local y de hoy.

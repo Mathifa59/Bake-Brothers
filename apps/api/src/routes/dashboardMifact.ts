@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { withTenantTx } from '../db.js'
+import { contextoTx, withTenantTx } from '../db.js'
 import { verificarJwtOperador } from '../auth/verificarJwtOperador.js'
 import { soloAdmin } from '../auth/soloAdmin.js'
 import { guardarCodigosMifact } from '../services/mifactCodigos.js'
@@ -37,7 +37,7 @@ export function dashboardMifactRoutes(app: FastifyInstance) {
     { preHandler: [verificarJwtOperador, soloAdmin] },
     async (req, reply) => {
       const { asignaciones } = bodySchema.parse(req.body)
-      const resultados = await withTenantTx(req.tenantId, (client) =>
+      const resultados = await withTenantTx(contextoTx(req), (client) =>
         guardarCodigosMifact(client, req.tenantId, asignaciones)
       )
       const cuenta = (r: string) => resultados.filter((x) => x.resultado === r).length

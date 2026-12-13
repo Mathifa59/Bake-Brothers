@@ -9,6 +9,9 @@
 --     conteo), salvo en las órdenes de mayoristas, que se producen contra su orden y no salen de la vitrina.
 --     Lo que ya salió al registrar la venta (venta de mostrador, Entrega B) no se descuenta dos veces.
 --   · Anulado (`cancelled`): la reserva se libera; no sale nada.
+--   · Deja de estar entregado (se marcó por error): vuelve al stock, como `devolucion` ligada al pedido, lo que salió
+--     por él. Si después se vuelve a entregar, sale de nuevo (lo devuelto se descuenta de «lo que ya salió»).
+-- `creado_por`: la persona del panel (auth.uid()) o la que la API deja en `app.usuario` dentro de su transacción.
 -- `pedido_lineas_stock` dice qué lleva un pedido en stock: sus productos (con el tamaño) y la composición fija de sus
 -- combos. Un combo que admite cambios no aporta su composición (lo elegido por el cliente ya viene como línea de
 -- producto). La usan este trigger y la API al reservar.
@@ -49,9 +52,34 @@ declare
   reservado integer;
   ya_salio integer;
   pendiente integer;
-  usuario uuid := (select u.id from auth.users u where u.id = auth.uid());
+  -- Quién hizo el cambio: la sesión del panel (auth.uid()) o, si lo cambió la API (conexión app_api, sin auth.uid()),
+  -- la persona que la API deja en la transacción (set_config('app.usuario', …), ver withTenantTx). Solo si existe.
+  usuario uuid := (
+    select u.id from auth.users u
+     where u.id = coalesce(auth.uid(), nullif(current_setting('app.usuario', true), '')::uuid));
 begin
-  if new.estado is not distinct from old.estado or new.estado not in ('delivered', 'cancelled') or new.sede_id is null then
+  if new.estado is not distinct from old.estado or new.sede_id is null then
+    return new;
+  end if;
+
+  -- Se deshace un «entregado» (se marcó por error): vuelve al stock lo que salió por este pedido.
+  if old.estado = 'delivered' then
+    for l in
+      select m.product_id, m.product_size_id, -sum(m.cantidad)::integer as neto
+        from stock_movimientos m
+       where m.order_id = new.id and m.sede_id = new.sede_id
+         and (m.tipo in ('venta', 'canje') or (m.tipo = 'devolucion' and m.referencia_tipo is null))
+       group by m.product_id, m.product_size_id
+    loop
+      if l.neto > 0 then
+        insert into stock_movimientos (tenant_id, sede_id, product_id, product_size_id, tipo, cantidad, motivo, order_id, creado_por)
+        values (new.tenant_id, new.sede_id, l.product_id, l.product_size_id, 'devolucion', l.neto,
+                'el pedido dejó de estar entregado', new.id, usuario);
+      end if;
+    end loop;
+  end if;
+
+  if new.estado not in ('delivered', 'cancelled') then
     return new;
   end if;
 
@@ -67,9 +95,11 @@ begin
     end if;
 
     if new.estado = 'delivered' and (reservado > 0 or new.canal <> 'mayorista') then
+      -- Lo que ya salió neto por este pedido (ventas/canjes menos lo devuelto al deshacer un «entregado»).
       select coalesce(-sum(m.cantidad), 0) into ya_salio
         from stock_movimientos m
-       where m.order_id = new.id and m.tipo in ('venta', 'canje')
+       where m.order_id = new.id
+         and (m.tipo in ('venta', 'canje') or (m.tipo = 'devolucion' and m.referencia_tipo is null))
          and m.product_id = l.product_id and m.product_size_id is not distinct from l.product_size_id;
       pendiente := l.cantidad - ya_salio;
       if pendiente > 0 then

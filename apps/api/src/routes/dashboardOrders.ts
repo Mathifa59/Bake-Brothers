@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { NOMBRE_ENTIDAD_COBRO, entidadDeCobro, normalizarTelefono, validarRuc } from '@bakebrothers/domain'
-import { pool, withTenantTx, tenantPorSlug } from '../db.js'
+import { pool, contextoTx, withTenantTx, tenantPorSlug } from '../db.js'
 import { leerConfigEmisor } from '../mifact/config.js'
 import { cobraSoloConCajaAbierta } from './dashboardCaja.js'
 import { cobrarPedido } from '../services/cobrosPedido.js'
@@ -171,7 +171,7 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
       if (!cfg.ok) return reply.code(409).send({ error: 'MIFACT_NO_CONFIGURADO', detalle: { razonSocial: cfg.razonSocial } })
     }
 
-    const resultado = await withTenantTx(req.tenantId, (client) =>
+    const resultado = await withTenantTx(contextoTx(req), (client) =>
       crearPedidoDashboard(client, req.tenantId, {
         cliente: body.cliente,
         seLlevaAhora: body.seLlevaAhora,
@@ -238,7 +238,7 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
       .parse(req.body)
     const op = req.operador!
     const todos = veTodosLosLocalesEn(op, 'nuevo_pedido') || veTodosLosLocalesEn(op, 'ordenes')
-    const r = await withTenantTx(req.tenantId, (client) =>
+    const r = await withTenantTx(contextoTx(req), (client) =>
       cobrarPedido(client, req.tenantId, { numero, ...body, usuarioId: op.id, soloSede: todos ? null : op.sedeId, exigeCajaAbierta: cobraSoloConCajaAbierta(op) })
     )
     if (!r.ok) return reply.code(r.status).send({ error: r.error, detalle: r.detalle })
@@ -297,7 +297,7 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
       const { numero } = z.object({ numero: z.string().min(1) }).parse(req.params)
       // `formato=ticket` (80 mm) o `ticket58`: el ticket de venta interna para la impresora de caja.
       const { formato } = z.object({ formato: z.enum(['a4', 'ticket', 'ticket58']).default('a4') }).parse(req.query)
-      const pdf = await withTenantTx(req.tenantId, (client) =>
+      const pdf = await withTenantTx(contextoTx(req), (client) =>
         formato === 'a4' ? generarComprobantePdf(client, req.tenantId, numero) : generarTicketPdf(client, req.tenantId, numero, formato === 'ticket58' ? 58 : 80)
       )
       if (!pdf) return reply.code(404).send({ error: 'PEDIDO_NO_ENCONTRADO' })

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { withTenantTx } from '../db.js'
+import { contextoTx, withTenantTx } from '../db.js'
 import { exigirAdmin, exigirPerfil, verificarJwtOperador } from '../auth/verificarJwtOperador.js'
 import { responderConversacion } from '../services/responderConversacion.js'
 import { enviarPlantillaConversacion, plantillasDeConversacion } from '../services/plantillasConversacion.js'
@@ -68,7 +68,7 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
       const { texto } = responderConversacionSchema.parse(req.body)
       const operador = req.operador!
 
-      const resultado = await withTenantTx(req.tenantId, (client) =>
+      const resultado = await withTenantTx(contextoTx(req), (client) =>
         responderConversacion(client, req.tenantId, operador, id, texto)
       )
 
@@ -86,7 +86,7 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
     const { id, mediaId } = z.object({ id: z.string().uuid(), mediaId: z.string().uuid() }).parse(req.params)
     const { descargar } = z.object({ descargar: z.enum(['0', '1']).optional() }).parse(req.query ?? {})
     const operador = req.operador!
-    const resultado = await withTenantTx(req.tenantId, (client) =>
+    const resultado = await withTenantTx(contextoTx(req), (client) =>
       urlDeMediaDeConversacion(client, req.tenantId, operador, id, mediaId, descargar === '1')
     )
     if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 502).send(resultado)
@@ -110,7 +110,7 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
         return reply.code(415).send({ ok: false, error: 'TIPO_NO_PERMITIDO', detalle: 'Solo se pueden enviar fotos (JPG o PNG) y PDF.' })
       }
       const operador = req.operador!
-      const resultado = await withTenantTx(req.tenantId, (client) =>
+      const resultado = await withTenantTx(contextoTx(req), (client) =>
         enviarAdjuntoConversacion(client, req.tenantId, operador, id, {
           bytes: req.body as Buffer,
           mimeType: String(req.headers['content-type'] ?? ''),
@@ -128,7 +128,7 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
   app.get('/api/dashboard/conversaciones/:id/plantillas', { preHandler: atiendeConversaciones }, async (req, reply) => {
     const { id } = idSchema.parse(req.params)
     const operador = req.operador!
-    const resultado = await withTenantTx(req.tenantId, (client) => plantillasDeConversacion(client, req.tenantId, operador, id))
+    const resultado = await withTenantTx(contextoTx(req), (client) => plantillasDeConversacion(client, req.tenantId, operador, id))
     if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 502).send(resultado)
     return reply.code(200).send(resultado)
   })
@@ -137,7 +137,7 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
     const { id } = idSchema.parse(req.params)
     const entrada = plantillaSchema.parse(req.body)
     const operador = req.operador!
-    const resultado = await withTenantTx(req.tenantId, (client) => enviarPlantillaConversacion(client, req.tenantId, operador, id, entrada))
+    const resultado = await withTenantTx(contextoTx(req), (client) => enviarPlantillaConversacion(client, req.tenantId, operador, id, entrada))
     if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 502).send(resultado)
     return reply.code(200).send(resultado)
   })
@@ -150,7 +150,7 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
       const { sedeId } = z.object({ sedeId: z.string().uuid().nullish() }).parse(req.body ?? {})
       const operador = req.operador!
 
-      const resultado = await withTenantTx(req.tenantId, (client) =>
+      const resultado = await withTenantTx(contextoTx(req), (client) =>
         gestionarConversacion(client, req.tenantId, operador, id, accion, { sedeId })
       )
       if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 400).send(resultado)
@@ -165,7 +165,7 @@ export function dashboardConversacionesRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const { id } = idSchema.parse(req.params)
       const { sedeId } = z.object({ sedeId: z.string().uuid().nullable() }).parse(req.body)
-      const resultado = await withTenantTx(req.tenantId, (client) => asignarSedeDeConversacion(client, req.tenantId, id, sedeId))
+      const resultado = await withTenantTx(contextoTx(req), (client) => asignarSedeDeConversacion(client, req.tenantId, id, sedeId))
       if (!resultado.ok) return reply.code(ERROR_A_CODIGO_HTTP[resultado.error] ?? 400).send(resultado)
       return reply.code(200).send(resultado)
     }

@@ -22,6 +22,7 @@ import { dashboardEquipoRoutes } from './routes/dashboardEquipo.js'
 import { dashboardPorcionadoRoutes } from './routes/dashboardPorcionado.js'
 import { dashboardUnidadesRoutes } from './routes/dashboardUnidades.js'
 import { dashboardCajaRoutes } from './routes/dashboardCaja.js'
+import { dashboardClientesRoutes } from './routes/dashboardClientes.js'
 import { dashboardAlmacenamientoRoutes } from './routes/dashboardAlmacenamiento.js'
 import { commitDesplegado } from './version.js'
 
@@ -125,6 +126,7 @@ export async function buildApp() {
   dashboardPorcionadoRoutes(app)
   dashboardUnidadesRoutes(app)
   dashboardCajaRoutes(app)
+  dashboardClientesRoutes(app)
   dashboardAlmacenamientoRoutes(app)
   dashboardPushRoutes(app)
 

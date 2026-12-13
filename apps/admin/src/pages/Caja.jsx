@@ -336,7 +336,7 @@ function VistaCierre({ turnoId, titulo, onCerrar }) {
           </button>
         </div>
         <div className="flex-1 bg-borde/40">
-          {error ? <p className="p-4 text-sm text-red-700">{error}</p> : url ? <iframe ref={marco} src={`${url}#view=FitH`} title={titulo} className="h-full w-full" /> : <Cargando texto="Armando el cierre…" />}
+          {error ? <p className="p-4 text-sm text-red-700">{error}</p> : url ? <iframe ref={marco} src={`${url}#view=FitH&navpanes=0`} title={titulo} className="h-full w-full" /> : <Cargando texto="Armando el cierre…" />}
         </div>
       </div>
     </div>

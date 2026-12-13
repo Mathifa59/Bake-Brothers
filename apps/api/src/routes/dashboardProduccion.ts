@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { ajustarReserva } from '../services/reservas.js'
 import { z } from 'zod'
-import { withTenantTx } from '../db.js'
+import { contextoTx, withTenantTx } from '../db.js'
 import { exigirPerfil, verificarJwtOperador, veTodosLosLocalesEn, type OperadorAutenticado } from '../auth/verificarJwtOperador.js'
 import type { AreaDeLocal } from '@bakebrothers/domain'
 import { avisarAlEquipo } from '../services/avisos.js'
@@ -132,7 +132,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const q = consultaDia.parse(req.query)
     const sede = resolverSede(req.operador!, q.sedeId, 'produccion')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    return withTenantTx(req.tenantId, (client) => cargarPlanDelDia(client, req.tenantId, q.fecha, sede.sedeId))
+    return withTenantTx(contextoTx(req), (client) => cargarPlanDelDia(client, req.tenantId, q.fecha, sede.sedeId))
   })
 
   app.post('/api/dashboard/produccion/producido', produccion, async (req, reply) => {
@@ -149,7 +149,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
     // Marcar producido toca el stock de UNA sede: el admin tiene que decir cuál.
     if (!sede.sedeId) return reply.code(400).send({ error: 'SEDE_REQUERIDA' })
-    const r = await withTenantTx(req.tenantId, (client) =>
+    const r = await withTenantTx(contextoTx(req), (client) =>
       marcarProducido(client, req.tenantId, {
         fechaISO: body.fecha,
         sedeId: sede.sedeId!,
@@ -178,7 +178,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const sede = resolverSede(req.operador!, body.sedeId, 'produccion')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
     if (!sede.sedeId) return reply.code(400).send({ error: 'SEDE_REQUERIDA' })
-    const r = await withTenantTx(req.tenantId, async (client) => {
+    const r = await withTenantTx(contextoTx(req), async (client) => {
       let sizeId: string | null = null
       if (body.tamano) {
         const { rows } = await client.query(`select id from product_sizes where product_id = $1 and tamano = $2`, [body.productId, body.tamano])
@@ -206,7 +206,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const q = consultaHojaProduccion.parse(req.query)
     const sede = resolverSede(req.operador!, q.sedeId, 'produccion')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const pdf = await withTenantTx(req.tenantId, async (client) => {
+    const pdf = await withTenantTx(contextoTx(req), async (client) => {
       const plan = await cargarPlanDelDia(client, req.tenantId, q.fecha, sede.sedeId)
       const nombreArea = q.area ? nombreDeArea(q.area) : null
       const hoja = q.area ? armarHojaProduccion(plan.lineas.filter((l) => l.area === q.area)) : plan.hoja
@@ -229,7 +229,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const q = consultaHoja.parse(req.query)
     const sede = resolverSede(req.operador!, q.sedeId, 'hoja_del_dia')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const pdf = await withTenantTx(req.tenantId, async (client) => {
+    const pdf = await withTenantTx(contextoTx(req), async (client) => {
       const bloques = await cargarEmpaqueMayorista(client, req.tenantId, q.fecha, sede.sedeId)
       const agendados = await cargarAgendados(client, req.tenantId, q.fecha, sede.sedeId)
       const plan = await cargarPlanDelDia(client, req.tenantId, q.fecha, sede.sedeId)
@@ -254,7 +254,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const q = consultaHoja.parse(req.query)
     const sede = resolverSede(req.operador!, q.sedeId, 'hoja_del_dia')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const pdf = await withTenantTx(req.tenantId, async (client) => {
+    const pdf = await withTenantTx(contextoTx(req), async (client) => {
       const bloques = await cargarEmpaqueMayorista(client, req.tenantId, q.fecha, sede.sedeId)
       return hojaEmpaqueMayoristaPdf(armarFilasMayoristas(bloques), {
         fecha: q.fecha,
@@ -273,7 +273,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const q = consultaHoja.parse(req.query)
     const sede = resolverSede(req.operador!, q.sedeId, 'hoja_del_dia')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const pdf = await withTenantTx(req.tenantId, async (client) => {
+    const pdf = await withTenantTx(contextoTx(req), async (client) => {
       const grupos = await cargarAgendados(client, req.tenantId, q.fecha, sede.sedeId)
       return hojaAgendadosPdf(grupos, { fecha: q.fecha, sede: await nombreDeSede(client, sede.sedeId), cargaPor: q.carga })
     })
@@ -287,7 +287,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const body = mayoristaSchema.parse(req.body)
     const sede = resolverSede(req.operador!, body.sedeId, 'ordenes')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const r = await withTenantTx(req.tenantId, (client) =>
+    const r = await withTenantTx(contextoTx(req), (client) =>
       crearOrdenMayorista(client, req.tenantId, {
         cliente: body.cliente,
         sedeId: sede.sedeId,
@@ -308,7 +308,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
   // «Repetir el anterior»: las líneas de la última orden de ese mayorista, para precargar el formulario.
   app.get('/api/dashboard/ordenes/mayorista/ultima', ordenes, async (req, reply) => {
     const { clienteId } = z.object({ clienteId: uuid }).parse(req.query)
-    const r = await withTenantTx(req.tenantId, (client) => ultimaOrdenMayorista(client, req.tenantId, clienteId))
+    const r = await withTenantTx(contextoTx(req), (client) => ultimaOrdenMayorista(client, req.tenantId, clienteId))
     if (!r) return reply.code(404).send({ error: 'SIN_ORDEN_ANTERIOR' })
     return r
   })
@@ -317,7 +317,7 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const body = rappiSchema.parse(req.body)
     const sede = resolverSede(req.operador!, body.sedeId, 'ordenes')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    const r = await withTenantTx(req.tenantId, (client) =>
+    const r = await withTenantTx(contextoTx(req), (client) =>
       crearOrdenRappi(client, req.tenantId, {
         referenciaExterna: body.referenciaExterna,
         sedeId: sede.sedeId,

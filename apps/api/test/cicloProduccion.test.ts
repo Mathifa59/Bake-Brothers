@@ -16,6 +16,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import pg from 'pg'
 import { DATABASE_URL_PLACEHOLDER } from './testEnv.js'
+import { withTenantTx } from '../src/db.js'
 
 const hayBaseDeDatosReal =
   !!process.env.DATABASE_URL && process.env.DATABASE_URL !== DATABASE_URL_PLACEHOLDER
@@ -537,6 +538,55 @@ describe.skipIf(!hayBaseDeDatosReal)('ciclo Órdenes → Producción → Stock',
       expect(await reservaDe(anulado)).toEqual({ reservado: 0, vendido: 0 })
       const st = (await pool.query(`select cantidad, reservado from stock where sede_id = $1 and product_id = $2 and product_size_id is null`, [cedros, prod['Cupcakes Artesanal']])).rows[0]
       expect(st).toEqual({ cantidad: 12, reservado: 0 })
+    })
+
+    it('si la API entrega el pedido, el movimiento queda a nombre de la persona (app.usuario), no vacío', async () => {
+      const persona = '00000000-0000-0000-0000-00000000c1c1'
+      await pool.query(`insert into auth.users (id) values ($1) on conflict do nothing`, [persona])
+      await vitrina(cedros, 'Cupcakes Artesanal', 5)
+      const numero = await rappi('RAP-30', 'Cupcakes Artesanal', 2)
+      await producido(como('operador', cedros), 'Cupcakes Artesanal', 5)
+      await avanzar(numero, ['in_production', 'out_for_delivery'])
+      const tenantId = (await pool.query(`select tenant_id from orders where numero = $1`, [numero])).rows[0].tenant_id
+      await withTenantTx({ tenantId, usuarioId: persona }, (c) => c.query(`update orders set estado = 'delivered' where numero = $1`, [numero]))
+      const movs = await pool.query(
+        `select m.tipo, m.creado_por from stock_movimientos m join orders o on o.id = m.order_id where o.numero = $1 and m.tipo in ('liberacion','venta')`,
+        [numero]
+      )
+      expect(movs.rows.length).toBe(2)
+      for (const m of movs.rows) expect(m.creado_por).toBe(persona)
+    })
+
+    it('si un pedido deja de estar entregado (se marcó por error), lo que salió vuelve al stock; al reentregarlo sale otra vez', async () => {
+      await vitrina(cedros, 'Cupcakes Artesanal', 10)
+      const numero = await rappi('RAP-31', 'Cupcakes Artesanal', 4)
+      await producido(como('operador', cedros), 'Cupcakes Artesanal', 10)
+      await avanzar(numero, ['in_production', 'out_for_delivery', 'delivered'])
+      const saldo = async () => (await stockDe(cedros, 'Cupcakes Artesanal')).cantidad
+      expect(await saldo()).toBe(6)
+      // Hoy la máquina de estados (0011) no deja salir de «entregado»: se apaga esa validación solo en esta transacción
+      // para probar lo que hace el trigger de la 0065 si algún día se permite deshacerlo.
+      const c = await pool.connect()
+      try {
+        await c.query('begin')
+        await c.query('alter table orders disable trigger validar_transicion_estado_pedido_trigger')
+        await c.query(`update orders set estado = 'out_for_delivery' where numero = $1`, [numero])
+        await c.query('alter table orders enable trigger validar_transicion_estado_pedido_trigger')
+        await c.query('commit')
+      } catch (e) {
+        await c.query('rollback')
+        throw e
+      } finally {
+        c.release()
+      }
+      expect(await saldo()).toBe(10)
+      const dev = await pool.query(
+        `select m.cantidad, m.motivo from stock_movimientos m join orders o on o.id = m.order_id where o.numero = $1 and m.tipo = 'devolucion'`,
+        [numero]
+      )
+      expect(dev.rows).toEqual([{ cantidad: 4, motivo: 'el pedido dejó de estar entregado' }])
+      await avanzar(numero, ['delivered'])
+      expect(await saldo()).toBe(6)
     })
 
     it('si lo producido no alcanza, los encargos de más tarde quedan sin reservar (y se dice cuáles)', async () => {

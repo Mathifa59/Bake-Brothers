@@ -4,7 +4,7 @@ import { CheckCircle2, ChevronRight, FileText, Printer, RotateCcw, TriangleAlert
 import { fechaLimaISO, mismoTelefono, normalizarTelefono, ultimos9, veTodosLosLocales } from '@bakebrothers/domain'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
-import { abrirPdfAutenticado, crearPedidoDashboard, documentosDeCaja, reintentarComprobanteDeVenta } from '../lib/apiClient'
+import { abrirPdfAutenticado, buscarClientes, crearPedidoDashboard, documentosDeCaja, reintentarComprobanteDeVenta } from '../lib/apiClient'
 import { useOcultarMenuInferior } from '../components/bakeos/LayoutBakeOS'
 import CatalogoCaja from '../components/caja/CatalogoCaja'
 import TicketCaja from '../components/caja/TicketCaja'
@@ -152,12 +152,9 @@ export default function NuevoPedido() {
     if (!telefonoDeLaConversacion) return
     let vivo = true
     const u9 = ultimos9(telefonoDeLaConversacion)
-    supabase
-      .from('customers')
-      .select('id, nombre, telefono, telefono_secundario, ruc, razon_social, direccion_fiscal, dni')
-      .or(`telefono.ilike.%${u9}%,telefono_secundario.ilike.%${u9}%`)
-      .limit(5)
-      .then(({ data }) => {
+    buscarClientes(u9)
+      .catch(() => ({ clientes: [] }))
+      .then(({ clientes: data }) => {
         if (!vivo) return
         const c = (data ?? []).find((x) => mismoTelefono(x.telefono ?? '', telefonoDeLaConversacion) || mismoTelefono(x.telefono_secundario ?? '', telefonoDeLaConversacion))
         set.cliente(c ? { modo: 'buscar', elegido: c } : { modo: 'nuevo', nombre: nombreDeLaConversacion, telefono: `+${telefonoDeLaConversacion.replace(/\D/g, '')}` })
@@ -172,20 +169,16 @@ export default function NuevoPedido() {
   const textoCliente = v.cliente.modo === 'buscar' && !v.cliente.elegido ? (v.cliente.texto ?? '').trim() : ''
   useEffect(() => {
     if (textoCliente.length < 2) return setClientes([])
-    const digitos = textoCliente.replace(/\D/g, '')
-    const filtro =
-      digitos.length >= 3 && /^[\d\s+().-]+$/.test(textoCliente)
-        ? `telefono.ilike.%${digitos}%,telefono_secundario.ilike.%${digitos}%`
-        : `nombre.ilike.%${textoCliente}%,telefono.ilike.%${textoCliente}%`
+    let vivo = true
     const t = setTimeout(() => {
-      supabase
-        .from('customers')
-        .select('id, nombre, telefono, ruc, razon_social, direccion_fiscal, dni')
-        .or(filtro)
-        .limit(8)
-        .then(({ data }) => setClientes(data ?? []))
+      buscarClientes(textoCliente)
+        .then((r) => vivo && setClientes(r.clientes ?? []))
+        .catch(() => vivo && setClientes([]))
     }, 250)
-    return () => clearTimeout(t)
+    return () => {
+      vivo = false
+      clearTimeout(t)
+    }
   }, [textoCliente])
   // Al elegir un cliente con RUC/DNI, se cargan sus datos de comprobante.
   const elegido = v.cliente.elegido

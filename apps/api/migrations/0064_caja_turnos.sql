@@ -10,7 +10,7 @@
 create table if not exists caja_turnos (
   id               uuid primary key default gen_random_uuid(),
   tenant_id        uuid not null references tenants(id),
-  sede_id          uuid not null references sedes(id) on delete cascade,
+  sede_id          uuid not null references sedes(id) on delete restrict, -- el historial de caja nunca se borra en cascada
   numero_turno     smallint not null, -- lo asigna caja_turnos_numerar: 1, 2, 3… por local y día
   fecha            date not null default ((now() at time zone 'America/Lima')::date), -- fecha de Lima del turno
   responsable_id   uuid not null references auth.users(id),
@@ -37,6 +37,11 @@ alter table caja_turnos alter column fecha set default ((now() at time zone 'Ame
 alter table caja_turnos add column if not exists resumen jsonb;
 
 -- Una sola caja abierta por local, y un número de turno que no se repite en el mismo local y día.
+-- El historial de caja nunca se borra en cascada: ni un local ni un turno se pueden borrar si tienen caja.
+-- (Se repite como ALTER para que también corrija una base donde la tabla ya existía con «on delete cascade».)
+alter table caja_turnos drop constraint if exists caja_turnos_sede_id_fkey;
+alter table caja_turnos add constraint caja_turnos_sede_id_fkey foreign key (sede_id) references sedes(id) on delete restrict;
+
 create unique index if not exists caja_un_turno_abierto on caja_turnos (sede_id) where cerrado_en is null;
 create unique index if not exists caja_turno_numero_unico on caja_turnos (sede_id, fecha, numero_turno);
 
@@ -97,13 +102,16 @@ create trigger caja_turnos_proteger
 create table if not exists caja_movimientos (
   id            uuid primary key default gen_random_uuid(),
   tenant_id     uuid not null references tenants(id),
-  caja_turno_id uuid not null references caja_turnos(id) on delete cascade,
+  caja_turno_id uuid not null references caja_turnos(id) on delete restrict,
   tipo          text not null check (tipo in ('ingreso', 'egreso')),
   monto         numeric(10,2) not null check (monto > 0),
   motivo        text not null check (length(btrim(motivo)) between 1 and 300),
   creado_por    uuid references auth.users(id),
   creado_en     timestamptz not null default now()
 );
+
+alter table caja_movimientos drop constraint if exists caja_movimientos_caja_turno_id_fkey;
+alter table caja_movimientos add constraint caja_movimientos_caja_turno_id_fkey foreign key (caja_turno_id) references caja_turnos(id) on delete restrict;
 
 create index if not exists caja_movimientos_turno_idx on caja_movimientos (caja_turno_id);
 
@@ -149,7 +157,7 @@ create trigger caja_movimientos_turno_abierto
 
 -- ——— los cobros se enlazan al turno ———
 alter table cobros drop constraint if exists cobros_turno_fk;
-alter table cobros add constraint cobros_turno_fk foreign key (caja_turno_id) references caja_turnos(id) on delete set null;
+alter table cobros add constraint cobros_turno_fk foreign key (caja_turno_id) references caja_turnos(id) on delete restrict;
 
 drop trigger if exists cobros_turno_abierto on cobros;
 create trigger cobros_turno_abierto
@@ -158,7 +166,7 @@ create trigger cobros_turno_abierto
 
 -- Los movimientos de stock (0062) también se enlazan al turno.
 alter table stock_movimientos drop constraint if exists stock_movimientos_turno_fk;
-alter table stock_movimientos add constraint stock_movimientos_turno_fk foreign key (caja_turno_id) references caja_turnos(id) on delete set null;
+alter table stock_movimientos add constraint stock_movimientos_turno_fk foreign key (caja_turno_id) references caja_turnos(id) on delete restrict;
 
 -- ——— permisos: solo la API ———
 alter table caja_turnos enable row level security;

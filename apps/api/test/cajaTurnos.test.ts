@@ -67,6 +67,21 @@ describe.skipIf(!hayBase)('Caja por local y turno (Entrega C)', () => {
   afterAll(async () => {
     await pool.query(`delete from order_items where order_id in (select id from orders where sede_id = any($1::uuid[]))`, [[sede, otraSede]])
     await pool.query(`delete from orders where sede_id = any($1::uuid[])`, [[sede, otraSede]])
+    // La caja nunca se borra en cascada (on delete restrict) y sus movimientos son inmutables: para limpiar los datos
+    // de prueba se apagan los triggers solo en esta transacción (session_replication_role, base local de pruebas).
+    const c = await pool.connect()
+    try {
+      await c.query('begin')
+      await c.query(`set local session_replication_role = replica`)
+      const turnos = `select id from caja_turnos where sede_id = any($1::uuid[])`
+      await c.query(`delete from caja_movimientos where caja_turno_id in (${turnos})`, [[sede, otraSede]])
+      await c.query(`delete from cobros where caja_turno_id in (${turnos})`, [[sede, otraSede]])
+      await c.query(`delete from stock_movimientos where sede_id = any($1::uuid[])`, [[sede, otraSede]])
+      await c.query(`delete from caja_turnos where sede_id = any($1::uuid[])`, [[sede, otraSede]])
+      await c.query('commit')
+    } finally {
+      c.release()
+    }
     await pool.query(`delete from usuarios_dashboard where id = any($1::uuid[])`, [[CAJERA, RELEVO, ADMIN]])
     await pool.query(`delete from sedes where id = any($1::uuid[])`, [[sede, otraSede]])
     await pool.query(`delete from auth.users where id = any($1::uuid[])`, [[CAJERA, RELEVO, ADMIN]])
@@ -170,5 +185,14 @@ describe.skipIf(!hayBase)('Caja por local y turno (Entrega C)', () => {
       expect((await get('/api/dashboard/caja', { 'x-test-perfiles': perfil, 'x-test-id': CAJERA, 'x-test-sede': sede })).statusCode).toBe(403)
     }
     expect((await get('/api/dashboard/caja', {})).statusCode).toBe(401)
+  })
+
+  it('el historial de caja nunca se borra en cascada: un local o un turno con caja no se pueden borrar', async () => {
+    const turnos = (await pool.query(`select count(*)::int n from caja_turnos where sede_id = $1`, [sede])).rows[0].n
+    expect(turnos).toBeGreaterThan(0)
+    await expect(pool.query(`delete from sedes where id = $1`, [sede])).rejects.toMatchObject({ code: '23503' })
+    const conMov = (await pool.query(`select caja_turno_id from caja_movimientos m join caja_turnos t on t.id = m.caja_turno_id where t.sede_id = $1 limit 1`, [sede])).rows[0]
+    if (conMov) await expect(pool.query(`delete from caja_turnos where id = $1`, [conMov.caja_turno_id])).rejects.toThrow()
+    expect((await pool.query(`select count(*)::int n from caja_turnos where sede_id = $1`, [sede])).rows[0].n).toBe(turnos)
   })
 })

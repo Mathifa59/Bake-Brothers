@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { withTenantTx } from '../db.js'
+import { contextoTx, withTenantTx } from '../db.js'
 import { verificarJwtOperador } from '../auth/verificarJwtOperador.js'
 // Solo admin: el simulador gasta tokens reales de Claude y crea pedidos (marcados como prueba) en cualquier sede.
 import { soloAdmin } from '../auth/soloAdmin.js'
@@ -53,7 +53,7 @@ export function dashboardSimuladorRoutes(app: FastifyInstance) {
       }
 
       try {
-        const resultado = await withTenantTx(req.tenantId, (client) =>
+        const resultado = await withTenantTx(contextoTx(req), (client) =>
           simularTurno(client, req.tenantId, {
             sedeId: body.sedeId,
             historial: body.historial,

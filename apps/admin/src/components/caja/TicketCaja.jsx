@@ -124,14 +124,14 @@ export default function TicketCaja({ v, set, lineas, onCantidad, onQuitar, total
         )}
         {v.cliente.modo === 'buscar' && !v.cliente.elegido && (
           <div>
-            <input autoFocus value={v.cliente.texto ?? ''} onChange={(e) => set.cliente({ ...v.cliente, texto: e.target.value })} placeholder="Nombre o teléfono…" className={claseInput} />
+            <input autoFocus value={v.cliente.texto ?? ''} onChange={(e) => set.cliente({ ...v.cliente, texto: e.target.value })} placeholder="Nombre, teléfono, DNI o RUC…" className={claseInput} />
             {clientes.length > 0 && (
               <ul className="mt-1.5 max-h-48 overflow-auto rounded-xl border border-borde bg-white">
                 {clientes.map((c) => (
                   <li key={c.id}>
                     <button type="button" onClick={() => set.cliente({ modo: 'buscar', elegido: c })} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-hueso">
                       <span className="truncate font-semibold">{c.nombre}</span>
-                      <span className="shrink-0 text-xs text-gris">{c.telefono ?? 'sin teléfono'}</span>
+                      <span className="shrink-0 text-xs text-gris">{c.telefono ?? (c.ruc ? `RUC ${c.ruc}` : c.dni ? `DNI ${c.dni}` : 'sin teléfono')}</span>
                     </button>
                   </li>
                 ))}

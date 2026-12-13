@@ -178,7 +178,7 @@ export function VistaPreviaHoja({ hoja, fecha, sedeId, esAdmin, onCerrar }) {
           {error ? (
             <p role="alert" className="m-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>
           ) : url ? (
-            <iframe ref={marco} src={`${url}#view=FitH`} title={hoja.texto} className="h-full w-full" />
+            <iframe ref={marco} src={`${url}#view=FitH&navpanes=0`} title={hoja.texto} className="h-full w-full" />
           ) : (
             <p className="grid h-full place-items-center text-sm text-gris">Generando la hoja…</p>
           )}

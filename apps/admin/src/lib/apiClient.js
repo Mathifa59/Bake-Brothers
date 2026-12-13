@@ -245,6 +245,7 @@ export const traerPlanDelDia = (fecha, sedeId) =>
 /** Marca un producto del plan como producido: deja el stock de la sede disponible (y suma el conteo si se lleva). */
 export const marcarProducido = (cuerpo) => llamar('/api/dashboard/produccion/producido', { method: 'POST', body: cuerpo })
 /** «Ajustar» lo reservado del día de un producto ya producido (con motivo). */
+export const buscarClientes = (q) => llamar(`/api/dashboard/clientes/buscar?q=${encodeURIComponent(q)}`)
 export const ajustarReserva = (cuerpo) => llamar('/api/dashboard/produccion/reserva', { method: 'POST', body: cuerpo })
 
 export const registrarOrdenMayorista = (cuerpo) => llamar('/api/dashboard/ordenes/mayorista', { method: 'POST', body: cuerpo })

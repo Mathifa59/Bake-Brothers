@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { withTenantTx } from '../db.js'
+import { contextoTx, withTenantTx } from '../db.js'
 import { verificarJwtOperador, exigirAdmin } from '../auth/verificarJwtOperador.js'
 import { cifrarTokenWhatsApp } from '../bot/tokensWhatsApp.js'
 import { registrarConexionWhatsApp, SedeNoEncontradaError } from '../repositories/whatsappConexionesRepo.js'
@@ -34,7 +34,7 @@ export function dashboardWhatsAppRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const datos = registroManualSchema.parse(req.body)
       try {
-        const conexion = await withTenantTx(req.tenantId, (client) =>
+        const conexion = await withTenantTx(contextoTx(req), (client) =>
           registrarConexionWhatsApp(client, {
             sedeId: datos.sedeId ?? null,
             uso: datos.uso,
