@@ -5,6 +5,7 @@ import { palabraDeEstado } from '../utils/estadosPedido'
 import { formatoPrecio } from '../utils/formato'
 import { Pill } from './bakeos/ui'
 import FacturacionPedido, { mostrarFacturacion } from './FacturacionPedido'
+import DeshacerEntrega, { puedeDeshacerEntrega } from './DeshacerEntrega'
 
 // Presentacional — la lógica de fetch/cambio de estado vive en usePedidos,
 // reusada por Pedidos.jsx y por el historial de un cliente en Clientes.jsx.
@@ -162,6 +163,7 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
                 onRechazar={onRechazarPago}
               />
             )}
+            <DeshacerEntrega pedido={p} perfil={perfil} />
             <FacturacionPedido pedido={p} perfil={perfil} />
           </li>
         ))}
@@ -214,6 +216,13 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
                       onConfirmar={onConfirmarPago}
                       onRechazar={onRechazarPago}
                     />
+                  </td>
+                </tr>
+              )}
+              {puedeDeshacerEntrega(p, perfil) && (
+                <tr className="border-b border-borde/60 last:border-0">
+                  <td colSpan={columnas} className="px-4 pb-3">
+                    <DeshacerEntrega pedido={p} perfil={perfil} />
                   </td>
                 </tr>
               )}

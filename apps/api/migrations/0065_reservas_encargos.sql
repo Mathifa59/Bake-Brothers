@@ -72,9 +72,11 @@ begin
        group by m.product_id, m.product_size_id
     loop
       if l.neto > 0 then
-        insert into stock_movimientos (tenant_id, sede_id, product_id, product_size_id, tipo, cantidad, motivo, order_id, creado_por)
+        -- Al turno de caja ABIERTO del local (o sin turno si no hay): nunca al turno, quizá ya cerrado, de la venta.
+        insert into stock_movimientos (tenant_id, sede_id, product_id, product_size_id, tipo, cantidad, motivo, order_id, creado_por, caja_turno_id)
         values (new.tenant_id, new.sede_id, l.product_id, l.product_size_id, 'devolucion', l.neto,
-                'el pedido dejó de estar entregado', new.id, usuario);
+                'el pedido dejó de estar entregado', new.id, usuario,
+                (select t.id from caja_turnos t where t.sede_id = new.sede_id and t.cerrado_en is null limit 1));
       end if;
     end loop;
   end if;

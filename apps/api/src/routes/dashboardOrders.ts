@@ -263,6 +263,48 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
   })
 
   // Lo que la pantalla de venta necesita para habilitar Boleta/Factura en este local.
+  // Deshacer una entrega marcada por error (0067): solo Administración, con motivo. El pedido vuelve a «listo», el stock
+  // regresa como devolución (trigger de la 0065) y los cobros y el comprobante no se tocan: si hay uno vigente se avisa.
+  app.post(
+    '/api/dashboard/orders/:numero/deshacer-entrega',
+    { preHandler: [verificarJwtOperador, exigirPerfil('administracion')] },
+    async (req, reply) => {
+      const { numero } = z.object({ numero: z.string().min(1).max(40) }).parse(req.params)
+      const { motivo } = z.object({ motivo: z.string().trim().min(3, 'Escribe el motivo').max(300) }).parse(req.body)
+      const r = await withTenantTx(contextoTx(req), async (c) => {
+        const o = (await c.query(`select id, estado from orders where tenant_id = $1 and numero = $2 for update`, [req.tenantId, numero])).rows[0]
+        if (!o) return { codigo: 404, cuerpo: { error: 'PEDIDO_NO_ENCONTRADO' } }
+        if (o.estado !== 'delivered') return { codigo: 409, cuerpo: { error: 'PEDIDO_NO_ENTREGADO', detalle: 'Solo se puede deshacer la entrega de un pedido entregado.' } }
+        await c.query(
+          `insert into orders_entregas_deshechas (tenant_id, order_id, motivo, deshecho_por) values ($1, $2, $3, $4)`,
+          [req.tenantId, o.id, motivo, req.operador!.id]
+        )
+        await c.query(`update orders set estado = 'out_for_delivery', actualizado_en = now() where id = $1`, [o.id])
+        const comp = (
+          await c.query(
+            `select serie, correlativo, estado from comprobantes
+              where order_id = $1 and estado in ('pendiente_envio','en_proceso','aceptado','aceptado_con_observaciones')
+              order by creado_en desc limit 1`,
+            [o.id]
+          )
+        ).rows[0]
+        return {
+          codigo: 200,
+          cuerpo: {
+            numero,
+            estado: 'out_for_delivery',
+            comprobanteVigente: comp ? { numero: `${comp.serie}-${String(comp.correlativo).padStart(8, '0')}`, estado: comp.estado } : null,
+            aviso: comp ? 'El comprobante sigue vigente. Si la venta no se hizo, emite una nota de crédito.' : null,
+          },
+        }
+      }).catch((err: { code?: string; message?: string }) => {
+        if (err.code === '42501') return { codigo: 403, cuerpo: { error: 'SOLO_ADMINISTRACION', detalle: err.message } }
+        throw err
+      })
+      return reply.code(r.codigo).send(r.cuerpo)
+    }
+  )
+
   app.get('/api/dashboard/caja/documentos', { preHandler: puedeArmarPedidos }, async (req) => {
     const q = z.object({ sedeId: z.string().uuid().optional() }).parse(req.query)
     const sedeId = veTodosLosLocalesEn(req.operador!, 'nuevo_pedido') ? (q.sedeId ?? null) : req.operador!.sedeId
