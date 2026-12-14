@@ -62,8 +62,10 @@ export async function withTenantTx<T>(
   const usuarioId = typeof contexto === 'string' ? null : contexto.usuarioId
   const client = await pool.connect()
   try {
-    await client.query('begin')
-    if (usuarioId && UUID.test(usuarioId)) await client.query(`select set_config('app.usuario', $1, true)`, [usuarioId])
+    // `begin` y el usuario en un solo viaje a la base (la base está a ~300 ms de la API). El id ya pasó por UUID (solo
+    // hex y guiones), así que va escrito en el texto sin riesgo de inyección.
+    if (usuarioId && UUID.test(usuarioId)) await client.query(`begin; select set_config('app.usuario', '${usuarioId.toLowerCase()}', true)`)
+    else await client.query('begin')
     const result = await fn(client)
     await client.query('commit')
     return result

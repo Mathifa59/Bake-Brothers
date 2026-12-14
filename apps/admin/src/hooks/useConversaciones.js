@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { enviarAdjuntoConversacion, enviarPlantillaConversacion, gestionarConversacion, responderConversacion } from '../lib/apiClient'
-import { traerTodo } from '../lib/datos'
 import { reproducirAvisoEscalada } from '../utils/sonidoAviso'
 import { indexarClientes } from '../utils/conversaciones'
 
@@ -38,16 +37,49 @@ export function useConversaciones() {
 
   // Nombres de clientes (por teléfono) para no mostrar el número en bruto. La RLS solo deja ver los clientes con
   // pedidos del local (o sin local): los demás quedan con su teléfono.
-  const cargarClientes = useCallback(() => {
-    traerTodo(() => supabase.from('customers').select('id, nombre, telefono, telefono_secundario'))
-      .then((filas) => setClientes(indexarClientes(filas)))
-      .catch(() => {})
-  }, [])
+  // Solo los clientes de las conversaciones que se muestran (antes se traían los ~6.300 contactos en cada carga).
+  const telefonosBuscados = useRef(new Set())
+  useEffect(() => {
+    if (!conversaciones) return
+    const nuevos = [
+      ...new Set(
+        conversaciones
+          .filter((c) => c.canal === 'whatsapp')
+          .map((c) => `+${String(c.external_id ?? '').replace(/\D/g, '')}`)
+          .filter((t) => t.length > 8 && !telefonosBuscados.current.has(t))
+      ),
+    ]
+    if (nuevos.length === 0) return
+    for (const t of nuevos) telefonosBuscados.current.add(t)
+    const tandas = []
+    for (let i = 0; i < nuevos.length; i += 80) tandas.push(nuevos.slice(i, i + 80))
+    Promise.all(
+      tandas.map((t) =>
+        supabase
+          .from('customers')
+          .select('id, nombre, telefono, telefono_secundario')
+          .or(`telefono.in.(${t.join(',')}),telefono_secundario.in.(${t.join(',')})`)
+          .then(({ data, error }) => {
+            if (error) throw error
+            return data
+          })
+      )
+    )
+      .then((grupos) =>
+        setClientes((antes) => {
+          const mapa = new Map(antes)
+          for (const [k, v] of indexarClientes(grupos.flat())) mapa.set(k, v)
+          return mapa
+        })
+      )
+      .catch(() => {
+        for (const t of nuevos) telefonosBuscados.current.delete(t)
+      })
+  }, [conversaciones])
 
   useEffect(() => {
     cargar()
-    cargarClientes()
-  }, [cargar, cargarClientes])
+  }, [cargar])
 
   // Tiempo real: cualquier cambio en conversaciones recarga la lista. El aviso sonoro suena solo cuando una
   // conversación PASA a «escalada» (0029: replica identity full trae el estado anterior).

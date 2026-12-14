@@ -92,10 +92,11 @@ export async function usoAlmacenamiento(db: pg.Pool | pg.PoolClient, ahora = Dat
   const limites = limitesDelPlan()
   const avisos: string[] = []
 
-  const { rows: base } = await db.query(`select pg_database_size(current_database())::bigint as bytes`)
-  const { rows: media } = await db.query(
-    `select coalesce(sum(tamano_bytes), 0)::bigint as bytes, count(*)::int as archivos from mensajes_media where estado = 'guardado'`
-  )
+  // Todo lo que no depende entre sí va a la vez (la base y Storage están lejos de la API).
+  const [{ rows: base }, { rows: media }] = await Promise.all([
+    db.query(`select pg_database_size(current_database())::bigint as bytes`),
+    db.query(`select coalesce(sum(tamano_bytes), 0)::bigint as bytes, count(*)::int as archivos from mensajes_media where estado = 'guardado'`),
+  ])
   const buckets: UsoBucket[] = [{ id: BUCKET_WHATSAPP_MEDIA, bytes: Number(media[0].bytes), archivos: media[0].archivos, completo: true }]
 
   try {
@@ -103,15 +104,17 @@ export async function usoAlmacenamiento(db: pg.Pool | pg.PoolClient, ahora = Dat
     const res = await fetch(`${urlSupabase()}/storage/v1/bucket`, { headers: cabeceras, signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(`Storage respondió ${res.status} al listar los buckets`)
     const lista = (await res.json()) as { id?: string }[]
-    for (const b of lista) {
-      if (!b?.id || b.id === BUCKET_WHATSAPP_MEDIA) continue
-      try {
-        buckets.push(await medirBucket(b.id, cabeceras))
-      } catch {
-        buckets.push({ id: b.id, bytes: 0, archivos: 0, completo: false })
-        avisos.push(`No se pudo medir el bucket «${b.id}».`)
-      }
-    }
+    const medidos = await Promise.all(
+      lista
+        .filter((b) => b?.id && b.id !== BUCKET_WHATSAPP_MEDIA)
+        .map((b) =>
+          medirBucket(b.id!, cabeceras).catch(() => {
+            avisos.push(`No se pudo medir el bucket «${b.id}».`)
+            return { id: b.id!, bytes: 0, archivos: 0, completo: false }
+          })
+        )
+    )
+    buckets.push(...medidos)
   } catch (err) {
     avisos.push(
       err instanceof SupabaseAdminNoConfigurado

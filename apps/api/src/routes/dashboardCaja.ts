@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { fechaLimaISO, tienePerfil } from '@bakebrothers/domain'
-import { contextoTx, withTenantTx } from '../db.js'
+import { contextoTx, pool, withTenantTx } from '../db.js'
 import { exigirPerfil, verificarJwtOperador, type OperadorAutenticado } from '../auth/verificarJwtOperador.js'
 import {
   MEDIOS_CAJA,
@@ -50,10 +50,9 @@ export function dashboardCajaRoutes(app: FastifyInstance) {
     const q = z.object({ sedeId: uuid.optional() }).parse(req.query)
     const sede = sedeDeCaja(req.operador!, q.sedeId)
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    return withTenantTx(contextoTx(req), async (client) => ({
-      ...(await estadoCaja(client, sede.sedeId)),
-      personas: await personasParaEntregar(client, sede.sedeId),
-    }))
+    // Solo lectura: con el pool y las dos partes a la vez (la base está lejos de la API).
+    const [estado, personas] = await Promise.all([estadoCaja(pool, sede.sedeId), personasParaEntregar(pool, sede.sedeId)])
+    return { ...estado, personas }
   })
 
   app.post('/api/dashboard/caja/abrir', { preHandler: caja }, async (req, reply) => {
@@ -102,7 +101,7 @@ export function dashboardCajaRoutes(app: FastifyInstance) {
   app.get('/api/dashboard/caja/turnos', { preHandler: caja }, async (req, reply) => {
     if (!esAdministracion(req.operador!)) return reply.code(403).send({ error: 'SOLO_ADMINISTRACION' })
     const q = z.object({ desde: fecha, hasta: fecha, sedeId: uuid.optional() }).parse(req.query)
-    return withTenantTx(contextoTx(req), (client) => historialCaja(client, { desde: q.desde, hasta: q.hasta, sedeId: q.sedeId ?? null }))
+    return historialCaja(pool, { desde: q.desde, hasta: q.hasta, sedeId: q.sedeId ?? null })
   })
 
   // Un turno (detalle o su cierre impreso). Caja: solo de su local y de hoy.

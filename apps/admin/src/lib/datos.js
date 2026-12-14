@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 
 const PAGINA = 1000 // tope de filas por consulta de PostgREST
+const PAGINAS_A_LA_VEZ = 4
 
 /**
  * Trae TODAS las filas de una consulta, página por página. PostgREST corta en
@@ -11,12 +12,17 @@ const PAGINA = 1000 // tope de filas por consulta de PostgREST
  * su `.range(desde, hasta)` aplicado por esta función.
  */
 export async function traerTodo(construir) {
+  // Las páginas se piden de a varias a la vez: una tras otra, los ~6.300 clientes tardaban ~5 s (7 viajes a la base).
   const filas = []
-  for (let desde = 0; ; desde += PAGINA) {
-    const { data, error } = await construir().range(desde, desde + PAGINA - 1)
-    if (error) throw error
-    filas.push(...data)
-    if (data.length < PAGINA) return filas
+  for (let desde = 0; ; desde += PAGINA * PAGINAS_A_LA_VEZ) {
+    const tanda = await Promise.all(
+      Array.from({ length: PAGINAS_A_LA_VEZ }, (_, i) => construir().range(desde + i * PAGINA, desde + (i + 1) * PAGINA - 1))
+    )
+    for (const { data, error } of tanda) {
+      if (error) throw error
+      filas.push(...data)
+      if (data.length < PAGINA) return filas
+    }
   }
 }
 

@@ -576,10 +576,10 @@ const MOVIMIENTOS_SQL = `
    where o.canal = 'mayorista' and o.estado <> 'cancelled' and oi.product_id is not null`
 
 export async function reporte(f: { desde: string; hasta: string; unidadId?: string }): Promise<{ desde: string; hasta: string; unidades: ReporteUnidad[] }> {
-  const unidades = (await listarUnidades()).filter((u) => (f.unidadId ? u.id === f.unidadId : true))
-  if (f.unidadId && unidades.length === 0) throw new ErrorUnidades(404, 'UNIDAD_NO_ENCONTRADA', 'Esa unidad no existe.')
-
-  const { rows: dias } = await pool.query(
+  // Las cuatro consultas son independientes: van a la vez (la base está lejos de la API).
+  const [todas, { rows: dias }, { rows: antes }, { rows: pagos }] = await Promise.all([
+    listarUnidades(),
+    pool.query(
     `with mov as (${MOVIMIENTOS_SQL})
      select unidad_id, fecha, sum(cant)::int as cantidad,
             coalesce(sum(cant * precio) filter (where precio is not null), 0) as valor,
@@ -587,20 +587,23 @@ export async function reporte(f: { desde: string; hasta: string; unidadId?: stri
        from mov where fecha between $1::date and $2::date and ($3::uuid is null or unidad_id = $3::uuid)
       group by unidad_id, fecha`,
     [f.desde, f.hasta, f.unidadId ?? null]
-  )
-  const { rows: antes } = await pool.query(
+  ),
+    pool.query(
     `with mov as (${MOVIMIENTOS_SQL})
      select unidad_id, coalesce(sum(cant * precio) filter (where precio is not null), 0) as valor
        from mov where fecha < $1::date and ($2::uuid is null or unidad_id = $2::uuid) group by unidad_id`,
     [f.desde, f.unidadId ?? null]
-  )
-  const { rows: pagos } = await pool.query(
+  ),
+    pool.query(
     `select p.id, p.unidad_id, p.fecha, p.monto, p.nota, p.anulado_en, coalesce(u.nombre, u.usuario) as registrado_por
        from pagos_unidad p left join usuarios_dashboard u on u.id = p.registrado_por
       where p.fecha <= $1::date and ($2::uuid is null or p.unidad_id = $2::uuid)
       order by p.fecha, p.registrado_en`,
     [f.hasta, f.unidadId ?? null]
-  )
+  ),
+  ])
+  const unidades = todas.filter((u) => (f.unidadId ? u.id === f.unidadId : true))
+  if (f.unidadId && unidades.length === 0) throw new ErrorUnidades(404, 'UNIDAD_NO_ENCONTRADA', 'Esa unidad no existe.')
 
   const resultado: ReporteUnidad[] = unidades.map((u) => {
     const valorAntes = Number(antes.find((a) => a.unidad_id === u.id)?.valor ?? 0)

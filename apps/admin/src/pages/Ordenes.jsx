@@ -300,6 +300,8 @@ export default function Ordenes() {
   // Lo cobrado de cada orden (los cobros se leen por la API): se refresca con cada cambio de las órdenes.
   const [cobrado, setCobrado] = useState({})
   useEffect(() => {
+    // Recién cuando llegan las órdenes (antes se pedía también con la lista vacía: dos o tres llamadas al abrir).
+    if (!ordenes) return
     let vivo = true
     cobradoDelDia(fecha, eligeLocal ? sedeId : null)
       .then((c) => vivo && setCobrado(c))

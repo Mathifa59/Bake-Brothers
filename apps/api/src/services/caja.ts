@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { consultasALaVez, type Consultor } from '../db.js'
 import { iniciarTurnoEquipo, turnoEquipoAbierto } from './turnosEquipo.js'
 
 /**
@@ -57,14 +58,16 @@ export interface ResumenTurno {
 }
 
 /** El turno abierto de un local, o null. */
-export async function turnoAbiertoDe(client: pg.PoolClient, sedeId: string | null): Promise<string | null> {
+export async function turnoAbiertoDe(client: Consultor, sedeId: string | null): Promise<string | null> {
   if (!sedeId) return null
   const { rows } = await client.query<{ id: string }>(`select id from caja_turnos where sede_id = $1 and cerrado_en is null`, [sedeId])
   return rows[0]?.id ?? null
 }
 
-async function cargarResumen(client: pg.PoolClient, turnoId: string): Promise<ResumenTurno | null> {
-  const { rows } = await client.query(
+async function cargarResumen(client: Consultor, turnoId: string): Promise<ResumenTurno | null> {
+  // Las cinco consultas solo dependen del turno: van juntas (con el pool, a la vez).
+  const [{ rows }, { rows: cobros }, { rows: ventas }, { rows: movs }, { rows: falt }] = await consultasALaVez(client, [
+  () => client.query(
     `select t.*, t.fecha::text as fecha, s.nombre as sede_nombre,
             ur.nombre as responsable_nombre, uc.nombre as cerrado_por_nombre, ue.nombre as entregado_a_nombre
        from caja_turnos t
@@ -74,26 +77,23 @@ async function cargarResumen(client: pg.PoolClient, turnoId: string): Promise<Re
        left join usuarios_dashboard ue on ue.id = t.entregado_a
       where t.id = $1`,
     [turnoId]
-  )
-  const t = rows[0]
-  if (!t) return null
-
-  const { rows: cobros } = await client.query<{ medio: MedioCaja; total: string; pedidos: number }>(
+  ),
+  () => client.query<{ medio: MedioCaja; total: string; pedidos: number }>(
     `select medio, sum(monto)::text as total, count(distinct order_id)::int as pedidos
        from cobros where caja_turno_id = $1 and not anulado group by medio`,
     [turnoId]
-  )
-  const { rows: ventas } = await client.query<{ n: number }>(
+  ),
+  () => client.query<{ n: number }>(
     `select count(distinct order_id)::int as n from cobros where caja_turno_id = $1 and not anulado`,
     [turnoId]
-  )
-  const { rows: movs } = await client.query(
+  ),
+  () => client.query(
     `select m.id, m.tipo, m.monto, m.motivo, m.creado_en, u.nombre as autor
        from caja_movimientos m left join usuarios_dashboard u on u.id = m.creado_por
       where m.caja_turno_id = $1 order by m.creado_en`,
     [turnoId]
-  )
-  const { rows: falt } = await client.query(
+  ),
+  () => client.query(
     `select p.nombre as producto, ps.tamano, sum(f.faltante)::int as faltante
        from stock_faltantes f
        join products p on p.id = f.product_id
@@ -101,7 +101,10 @@ async function cargarResumen(client: pg.PoolClient, turnoId: string): Promise<Re
       where f.caja_turno_id = $1
       group by p.nombre, ps.tamano order by p.nombre`,
     [turnoId]
-  )
+  ),
+  ] as const)
+  const t = rows[0]
+  if (!t) return null
 
   const porMedio = Object.fromEntries(MEDIOS_CAJA.map((m) => [m, 0])) as Record<MedioCaja, number>
   for (const c of cobros) porMedio[c.medio] = Number(c.total)
@@ -153,15 +156,18 @@ export interface EstadoCaja {
   ultimoCierre: { id: string; numeroTurno: number; fecha: string; entregadoA: string | null } | null
 }
 
-export async function estadoCaja(client: pg.PoolClient, sedeId: string): Promise<EstadoCaja> {
-  const abiertoId = await turnoAbiertoDe(client, sedeId)
+export async function estadoCaja(client: Consultor, sedeId: string): Promise<EstadoCaja> {
+  const [abiertoId, { rows }] = await consultasALaVez(client, [
+    () => turnoAbiertoDe(client, sedeId),
+    () =>
+      client.query(
+        `select t.id, t.numero_turno, t.fecha::text as fecha, t.arqueo, ue.nombre as entregado_a
+           from caja_turnos t left join usuarios_dashboard ue on ue.id = t.entregado_a
+          where t.sede_id = $1 and t.cerrado_en is not null order by t.cerrado_en desc limit 1`,
+        [sedeId]
+      ),
+  ] as const)
   const abierto = abiertoId ? await cargarResumen(client, abiertoId) : null
-  const { rows } = await client.query(
-    `select t.id, t.numero_turno, t.fecha::text as fecha, t.arqueo, ue.nombre as entregado_a
-       from caja_turnos t left join usuarios_dashboard ue on ue.id = t.entregado_a
-      where t.sede_id = $1 and t.cerrado_en is not null order by t.cerrado_en desc limit 1`,
-    [sedeId]
-  )
   const u = rows[0]
   const efectivo = u ? (u.arqueo as LineaArqueo[]).find((l) => l.medio === 'efectivo')?.contado ?? null : null
   return {
@@ -277,7 +283,7 @@ export async function cerrarCaja(
   return { ok: true, turno: (await cargarResumen(client, turnoId))! }
 }
 
-export async function resumenTurno(client: pg.PoolClient, turnoId: string): Promise<ResumenTurno | null> {
+export async function resumenTurno(client: Consultor, turnoId: string): Promise<ResumenTurno | null> {
   return cargarResumen(client, turnoId)
 }
 
@@ -296,7 +302,7 @@ export interface TurnoHistorial {
 }
 
 /** Historial de arqueos (Administración): turnos de un rango de fechas, con su diferencia total y sus faltantes. */
-export async function historialCaja(client: pg.PoolClient, input: { desde: string; hasta: string; sedeId: string | null }): Promise<TurnoHistorial[]> {
+export async function historialCaja(client: Consultor, input: { desde: string; hasta: string; sedeId: string | null }): Promise<TurnoHistorial[]> {
   const { rows } = await client.query(
     `select t.id, s.nombre as sede, t.fecha::text as fecha, t.numero_turno, u.nombre as responsable, t.abierto_en, t.cerrado_en,
             t.arqueo, t.resumen, t.nota_cierre
@@ -337,7 +343,7 @@ export async function historialCaja(client: pg.PoolClient, input: { desde: strin
 }
 
 /** Personas a las que se puede entregar la caja: el personal activo del local (Caja) y Administración. */
-export async function personasParaEntregar(client: pg.PoolClient, sedeId: string): Promise<{ id: string; nombre: string }[]> {
+export async function personasParaEntregar(client: Consultor, sedeId: string): Promise<{ id: string; nombre: string }[]> {
   const { rows } = await client.query(
     `select id, coalesce(nombre, usuario, 'Sin nombre') as nombre from usuarios_dashboard
       where activo and ((sede_id = $1 and perfiles && array['caja','empleado_temporal']) or rol = 'admin')

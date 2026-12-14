@@ -177,17 +177,14 @@ function validarPerfilesYLocal(perfiles: string[], sedeId: string | null, permit
 // ———————————————————————————————————————————————————————————————— lista ————
 
 export async function listarEquipo(): Promise<{ cuentas: CuentaEquipo[]; authDisponible: boolean }> {
-  const { rows } = await pool.query<FilaCuenta>(`${SELECT_CUENTAS} order by u.activo desc, u.creado_en`)
-  let porId = new Map<string, UsuarioAuth>()
-  let authDisponible = false
-  if (supabaseAdminConfigurado()) {
-    try {
-      porId = new Map((await listarUsuariosAuth()).map((u) => [u.id, u]))
-      authDisponible = true
-    } catch {
-      // La lista sigue sirviendo sin correo ni último ingreso; el panel lo avisa.
-    }
-  }
+  // Las cuentas y los datos de Supabase Auth se piden a la vez. Si Auth falla, la lista sigue sirviendo sin correo ni
+  // último ingreso; el panel lo avisa.
+  const [{ rows }, auth] = await Promise.all([
+    pool.query<FilaCuenta>(`${SELECT_CUENTAS} order by u.activo desc, u.creado_en`),
+    supabaseAdminConfigurado() ? listarUsuariosAuth().catch(() => null) : Promise.resolve(null),
+  ])
+  const porId = new Map<string, UsuarioAuth>((auth ?? []).map((u) => [u.id, u]))
+  const authDisponible = auth !== null
   return { cuentas: rows.map((f) => aCuenta(f, porId.get(f.id))), authDisponible }
 }
 
