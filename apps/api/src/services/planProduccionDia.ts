@@ -83,6 +83,7 @@ interface FilaDemanda {
   es_empanada: boolean | null
   catering_area: AreaProduccion | null
   catering_nombre: string | null
+  salio: boolean
 }
 
 export async function cargarPlanDelDia(
@@ -99,7 +100,7 @@ export async function cargarPlanDelDia(
     `select o.numero as pedido, o.horario_entrega as hora, o.canal, cu.nombre as cliente,
             oi.product_id, oi.nombre_producto, oi.tamano, oi.cantidad, oi.catering_item_id, oi.sabor, oi.combo_id,
             p.area_produccion as area, p.modo_produccion as modo, (c.nombre = 'Empanadas') as es_empanada,
-            ci.area_produccion as catering_area, ci.nombre as catering_nombre
+            ci.area_produccion as catering_area, ci.nombre as catering_nombre, (o.estado = 'delivered') as salio
      from orders o
      join customers cu on cu.id = o.customer_id
      join order_items oi on oi.order_id = o.id
@@ -127,6 +128,7 @@ export async function cargarPlanDelDia(
         pedido: r.pedido,
         cliente: r.cliente,
         area: r.catering_area,
+        salio: r.salio,
       })
     } else if (r.product_id) {
       demanda.push({
@@ -142,6 +144,7 @@ export async function cargarPlanDelDia(
         area: r.area,
         modo: r.modo,
         esEmpanada: r.es_empanada ?? false,
+        salio: r.salio,
       })
     } else if (r.combo_id) {
       combos.push({ fila: r })
@@ -152,7 +155,7 @@ export async function cargarPlanDelDia(
   // demanda por pedido, igual que una orden. Las órdenes de mayoristas ya entran arriba (son pedidos).
   const { rows: calle } = await client.query(
     `select s.id as salida, s.hora_salida as hora, un.nombre as unidad, si.product_id, si.nombre_producto, si.tamano,
-            case when s.estado = 'salio' then coalesce(si.cantidad_salio, 0) else si.cantidad end as cantidad,
+            case when s.estado = 'salio' then coalesce(si.cantidad_salio, 0) else si.cantidad end as cantidad, (s.estado = 'salio') as salio,
             p.area_produccion as area, p.modo_produccion as modo, (c.nombre = 'Empanadas') as es_empanada
        from salidas_unidad s
        join unidades_negocio un on un.id = s.unidad_id
@@ -178,6 +181,7 @@ export async function cargarPlanDelDia(
       area: r.area,
       modo: r.modo,
       esEmpanada: r.es_empanada ?? false,
+      salio: r.salio,
     })
   }
 
@@ -219,6 +223,7 @@ export async function cargarPlanDelDia(
           area: x.area,
           modo: x.modo,
           esEmpanada: x.es_empanada ?? false,
+          salio: fila.salio,
         })
       }
     }

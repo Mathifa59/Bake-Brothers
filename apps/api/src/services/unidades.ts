@@ -12,7 +12,8 @@
  *   · Un producto sin precio interno NO se valora como 0 en silencio: sale contado como «línea sin precio».
  */
 import type pg from 'pg'
-import { liberarReservaSalida } from './reservas.js'
+import { minutosDelDia } from '@bakebrothers/domain'
+import { liberarReservaSalida, reservarSalidaSiYaSeProdujo } from './reservas.js'
 import { registrarMovimientoStock } from './movimientosStock.js'
 import { pool } from '../db.js'
 
@@ -277,6 +278,14 @@ export async function listarSalidas(f: { desde?: string; hasta?: string; unidadI
     [f.desde ?? null, f.hasta ?? null, f.unidadId ?? null, f.estado ?? null, f.limite]
   )
   if (rows.length === 0) return []
+  // Dentro del mismo día, por hora de salida (las que no tienen hora al final), como en «Qué sale hoy».
+  const minutos = (h: string | null) => minutosDelDia(h) ?? Number.MAX_SAFE_INTEGER
+  rows.sort(
+    (a, b) =>
+      fechaISO(b.fecha).localeCompare(fechaISO(a.fecha)) ||
+      minutos(a.hora_salida) - minutos(b.hora_salida) ||
+      new Date(b.creado_en).getTime() - new Date(a.creado_en).getTime()
+  )
   const { rows: items } = await pool.query(`select * from salidas_unidad_items where salida_id = any($1::uuid[]) order by nombre_producto, tamano nulls first`, [rows.map((r) => r.id)])
   return rows.map((s) => {
     const mios = items.filter((i) => i.salida_id === s.id)
@@ -371,6 +380,7 @@ export async function crearSalida(actorId: string, d: DatosNuevaSalida): Promise
       )
     }
     const avisos = d.confirmar ? await aplicarSalio(db, actorId, id, unidad) : []
+    if (!d.confirmar) await reservarSalidaSiYaSeProdujo(db, id, actorId)
     return { id, avisos }
   })
 }
@@ -384,7 +394,7 @@ export async function editarSalida(
     const s = await leerSalida(db, id)
     if (s.estado !== 'planificada') throw new ErrorUnidades(409, 'SOLO_PLANIFICADAS', 'Solo se edita una salida planificada. Una que ya salió no se cambia (anota lo que volvió).')
     if (d.sedeId) await validarSede(db, d.sedeId)
-    // Cambia el día, el local o lo que lleva: lo apartado deja de valer (se vuelve a reservar al marcar lo producido).
+    // Cambia el día, el local o lo que lleva: lo apartado se suelta y, al final, se vuelve a apartar con los datos nuevos.
     if (d.items || (d.fecha && d.fecha !== fechaISO(s.fecha)) || (d.sedeId && d.sedeId !== s.sede_id))
       await liberarReservaSalida(db, id, 'se editó la salida a calle', actorId)
     await db.query(
@@ -401,6 +411,8 @@ export async function editarSalida(
           [id, it.productId, it.productSizeId, it.nombre, it.tamano, it.cantidad]
         )
     }
+    // Si ya se marcó lo producido del día, lo que se soltó arriba se vuelve a apartar con los datos nuevos.
+    await reservarSalidaSiYaSeProdujo(db, id, actorId)
   })
 }
 

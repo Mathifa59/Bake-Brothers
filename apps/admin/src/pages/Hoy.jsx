@@ -13,6 +13,7 @@ import {
   datosDeHoy,
   guardarPuestoTurno,
   iniciarTurnoEquipo,
+  listaDePuestos,
   quitarPuestoTurno,
   recibirTurnoEquipo,
   rutaQueSaleHoy,
@@ -279,30 +280,61 @@ function Equipo({ datos, editar, hacer }) {
           </button>
         </div>
       )}
-      {datos.permisos.esAdministracion && <ListaDePuestos puestos={datos.puestos} hacer={hacer} />}
+      {datos.permisos.esAdministracion && <ListaDePuestos hacer={hacer} />}
     </Tarjeta>
   )
 }
 
 /** Administración edita la lista de puestos (agregar y ocultar). */
-function ListaDePuestos({ puestos, hacer }) {
+function ListaDePuestos({ hacer }) {
   const [nuevo, setNuevo] = useState('')
+  const [todos, setTodos] = useState(null)
+  const cargar = () => listaDePuestos().then((r) => setTodos(r.puestos)).catch(() => setTodos([]))
+  useEffect(() => {
+    cargar()
+  }, [])
+  // Cada cambio de la lista recarga «Hoy» (para los selectores) y la lista completa (con los ocultos).
+  const cambiar = (fn) => hacer(async () => {
+    await fn()
+    await cargar()
+  })
+  const activos = (todos ?? []).filter((p) => p.activo)
+  const ocultos = (todos ?? []).filter((p) => !p.activo)
   return (
     <details className="mt-3 rounded-xl border border-dashed border-borde px-3 py-2">
       <summary className="cursor-pointer text-sm font-semibold text-gris">Lista de puestos (Administración)</summary>
       <ul className="mt-2 flex flex-wrap gap-1.5">
-        {puestos.map((p) => (
+        {activos.map((p) => (
           <li key={p.id} className="inline-flex items-center gap-1 rounded-full border border-borde bg-white py-1 pl-2.5 pr-1 text-[13px]">
             {p.nombre}
-            <button type="button" onClick={() => hacer(() => guardarPuestoTurno({ id: p.id, activo: false }))} aria-label={`Ocultar el puesto ${p.nombre}`} className="grid h-5 w-5 place-items-center rounded-full text-gris hover:bg-borde/60">
+            <button type="button" onClick={() => cambiar(() => guardarPuestoTurno({ id: p.id, activo: false }))} aria-label={`Ocultar el puesto ${p.nombre}`} className="grid h-5 w-5 place-items-center rounded-full text-gris hover:bg-borde/60">
               <X size={12} />
             </button>
           </li>
         ))}
       </ul>
+      {ocultos.length > 0 && (
+        <div className="mt-2">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-gris">Ocultos</p>
+          <ul className="mt-1 flex flex-wrap gap-1.5">
+            {ocultos.map((p) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  onClick={() => cambiar(() => guardarPuestoTurno({ id: p.id, activo: true }))}
+                  aria-label={`Volver a mostrar el puesto ${p.nombre}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-borde px-2.5 py-1 text-[13px] text-gris hover:border-tinta hover:text-tinta"
+                >
+                  {p.nombre} · Mostrar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-2 flex gap-2">
         <input value={nuevo} onChange={(e) => setNuevo(e.target.value)} placeholder="Nuevo puesto" maxLength={40} className={campo} />
-        <button type="button" disabled={nuevo.trim().length < 2} onClick={() => hacer(async () => { await guardarPuestoTurno({ nombre: nuevo.trim() }); setNuevo('') })} className={botonClaro}>
+        <button type="button" disabled={nuevo.trim().length < 2} onClick={() => cambiar(async () => { await guardarPuestoTurno({ nombre: nuevo.trim() }); setNuevo('') })} className={botonClaro}>
           Agregar
         </button>
       </div>
@@ -433,14 +465,15 @@ function Pendientes({ datos, editar, yo, hacer }) {
 // ——————————————————————————————————————————————————————————— qué sale hoy ————
 const nombreCompleto = (f) => [f.nombre, f.tamano, f.sabor].filter(Boolean).join(' · ')
 
-function QueSaleHoy({ queSale, onImprimir }) {
+function QueSaleHoy({ queSale, onImprimir, titulo = 'Qué sale hoy' }) {
   const { filas, stock } = queSale
+  const yaSalieron = filas.filter((f) => f.salio).length
   return (
     <Tarjeta className="p-0">
       <div className="flex items-start justify-between gap-3 p-4 pb-2">
         <div>
-          <p className="text-[10.5px] font-bold uppercase tracking-wide text-gris">Qué sale hoy</p>
-          <h2 className="mt-1 text-base font-semibold">{filas.length ? `${filas.length} salidas, por hora` : 'Nada programado'}</h2>
+          <p className="text-[10.5px] font-bold uppercase tracking-wide text-gris">{titulo}</p>
+          <h2 className="mt-1 text-base font-semibold">{filas.length ? `${filas.length} ${filas.length === 1 ? 'salida' : 'salidas'}, por hora${yaSalieron ? ` · ${yaSalieron} ya ${yaSalieron === 1 ? 'salió' : 'salieron'}` : ''}` : 'Nada programado'}</h2>
         </div>
         <button type="button" onClick={onImprimir} className={botonClaro}>
           <Printer size={16} aria-hidden="true" /> <span>Ticket</span>
@@ -449,7 +482,7 @@ function QueSaleHoy({ queSale, onImprimir }) {
       {filas.length > 0 && (
         <ul className="divide-y divide-borde border-t border-borde">
           {filas.map((f, i) => (
-            <li key={`${f.pedido ?? 'v'}-${f.nombre}-${f.tamano ?? ''}-${i}`} className="flex items-center gap-3 px-4 py-2.5">
+            <li key={`${f.pedido ?? 'v'}-${f.nombre}-${f.tamano ?? ''}-${i}`} className={`flex items-center gap-3 px-4 py-2.5 ${f.salio ? 'bg-crema/60 text-gris' : ''}`}>
               <span className={`w-[4.25rem] shrink-0 text-sm font-bold tabular-nums ${f.minutos === null ? 'text-gris' : ''}`}>
                 {f.minutos === null ? <span className="rounded-md bg-borde/70 px-1.5 py-0.5 text-[11px]">Sin hora</span> : f.hora}
               </span>
@@ -457,6 +490,11 @@ function QueSaleHoy({ queSale, onImprimir }) {
                 <p className="truncate text-[15px] font-semibold leading-tight">{nombreCompleto(f)}</p>
                 <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-gris">
                   <Destino destino={f.destino} />
+                  {f.salio && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                      <Check size={11} aria-hidden="true" /> Salió
+                    </span>
+                  )}
                   <span className="truncate">{[f.pedido, f.cliente].filter(Boolean).join(' · ')}</span>
                 </p>
               </div>
@@ -635,10 +673,19 @@ export default function Hoy() {
         )}
       </Portada>
 
+      {/* Fijo abajo: el error de una acción se ve aunque el bloque donde se tocó esté lejos del principio de la página. */}
       {accion.error && (
-        <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
-          {accion.error}
-        </p>
+        <div
+          role="alert"
+          className="fixed inset-x-4 z-40 mx-auto flex max-w-lg items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 shadow-lg"
+          style={{ bottom: 'calc(var(--nav-inferior, 0px) + 1rem)' }}
+        >
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{accion.error}</span>
+          <button type="button" onClick={() => setAccion((a) => ({ ...a, error: null }))} aria-label="Cerrar aviso" className="grid h-7 w-7 shrink-0 place-items-center rounded-full hover:bg-red-100">
+            <X size={14} />
+          </button>
+        </div>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start">
@@ -662,11 +709,11 @@ export default function Hoy() {
           {editar && <CerrarTurno sedeId={datos.sede.id} hacer={hacer} />}
         </div>
         <div className="space-y-4">
-          <QueSaleHoy queSale={datos.queSale} onImprimir={() => setTicket(true)} />
+          <QueSaleHoy queSale={datos.queSale} titulo={fechaVista === datos.hoy ? 'Qué sale hoy' : `Qué sale el ${fechaLarga(fechaVista)}`} onImprimir={() => setTicket(true)} />
         </div>
       </div>
 
-      {ticket && <VistaTicket ruta={rutaQueSaleHoy(datos.sede.id, fechaVista)} titulo={`Qué sale hoy · ${datos.sede.nombre}`} onCerrar={() => setTicket(false)} />}
+      {ticket && <VistaTicket ruta={rutaQueSaleHoy(datos.sede.id, fechaVista)} titulo={`${fechaVista === datos.hoy ? 'Qué sale hoy' : `Qué sale el ${fechaLarga(fechaVista)}`} · ${datos.sede.nombre}`} onCerrar={() => setTicket(false)} />}
     </div>
   )
 }

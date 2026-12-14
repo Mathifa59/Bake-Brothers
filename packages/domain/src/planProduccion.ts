@@ -45,6 +45,8 @@ export interface LineaDemanda {
   area: AreaProduccion | null
   modo?: ModoProduccion | null
   esEmpanada?: boolean
+  /** Ya salió (pedido entregado o salida a calle confirmada): «Qué sale hoy» lo marca así en vez de darlo por pendiente. */
+  salio?: boolean
 }
 
 /** Una fila del plan fijo de vitrina de la sede. */

@@ -158,6 +158,24 @@ export async function reservarEncargos(client: pg.PoolClient, fechaISO: string, 
   return res
 }
 
+/**
+ * Una salida a calle planificada que se crea o se edita DESPUÉS de marcar lo producido del día: se reserva en ese
+ * momento (sin esperar a que se vuelva a marcar), así lo suyo no queda libre para la vitrina. Solo para los productos
+ * que ya tienen algo marcado como producido ese día en ese local; si no, se reservará al marcarlo.
+ */
+export async function reservarSalidaSiYaSeProdujo(client: pg.PoolClient, salidaId: string, usuarioId: string | null): Promise<void> {
+  const { rows } = await client.query<{ fecha: string; sede_id: string; product_id: string; product_size_id: string | null }>(
+    `select distinct to_char(s.fecha, 'YYYY-MM-DD') as fecha, s.sede_id, si.product_id, si.product_size_id
+       from salidas_unidad s
+       join salidas_unidad_items si on si.salida_id = s.id
+       join produccion_dia pd on pd.fecha = s.fecha and pd.sede_id = s.sede_id and pd.product_id = si.product_id
+                             and pd.product_size_id is not distinct from si.product_size_id and pd.cantidad_producida > 0
+      where s.id = $1 and s.estado = 'planificada'`,
+    [salidaId]
+  )
+  for (const r of rows) await reservarEncargos(client, r.fecha, { sedeId: r.sede_id, productId: r.product_id, sizeId: r.product_size_id }, usuarioId)
+}
+
 export interface EstadoReservaSku {
   productId: string
   sizeId: string | null

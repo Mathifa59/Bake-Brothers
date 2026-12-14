@@ -104,7 +104,7 @@ describe('Faltan N de X para las HH:MM', () => {
 
   it('si lo producido no cubre lo comprometido, avisa con la hora del primero que no alcanza', () => {
     expect(calcularFaltantes(demanda, [{ productId: MIX, tamano: null, cantidadProducida: 35 }])).toEqual([
-      expect.objectContaining({ faltan: 9, hora: '10:00', texto: 'Faltan 9 de Caja Mix para las 10:00' }),
+      expect.objectContaining({ faltan: 9, hora: '10:00', texto: 'Faltan 9 de Caja Mix para las 10:00 am' }),
     ])
     expect(calcularFaltantes(demanda, [{ productId: MIX, tamano: null, cantidadProducida: 20 }])[0]).toMatchObject({ faltan: 24, hora: '07:30' })
   })
@@ -121,6 +121,33 @@ describe('Faltan N de X para las HH:MM', () => {
   it('cada tamaño se cuenta aparte', () => {
     const d = [linea(3, '9:00 am', 'whatsapp', 'BB-1', { tamano: 'Familiar' }), linea(3, '9:00 am', 'whatsapp', 'BB-2', { tamano: 'Individual' })]
     const f = calcularFaltantes(d, [{ productId: MIX, tamano: 'Familiar', cantidadProducida: 1 }])
-    expect(f).toEqual([expect.objectContaining({ tamano: 'Familiar', faltan: 2, texto: 'Faltan 2 de Caja Mix Familiar para las 09:00' })])
+    expect(f).toEqual([expect.objectContaining({ tamano: 'Familiar', faltan: 2, texto: 'Faltan 2 de Caja Mix Familiar para las 9:00 am' })])
+  })
+})
+
+describe('horaDeSalida: una sola forma de escribir la hora', () => {
+  it('normaliza «07:30», «19:00» y «7:30 am»; deja el texto que no se entiende y null', async () => {
+    const { horaDeSalida } = await import('../src/queSaleHoy.js')
+    expect(horaDeSalida('07:30')).toBe('7:30 am')
+    expect(horaDeSalida('19:00')).toBe('7:00 pm')
+    expect(horaDeSalida('7:30 am')).toBe('7:30 am')
+    expect(horaDeSalida('12:15')).toBe('12:15 pm')
+    expect(horaDeSalida('temprano')).toBe('temprano')
+    expect(horaDeSalida(null)).toBeNull()
+  })
+})
+
+describe('lo que ya salió se marca, no se esconde', () => {
+  it('un pedido entregado o una salida confirmada viene con salio = true; una ruta se muestra sin número', async () => {
+    const { armarQueSaleHoy } = await import('../src/queSaleHoy.js')
+    const base = { origen: 'producto' as const, productId: 'p1', nombre: 'Caja Mix', tamano: null, area: null }
+    const r = armarQueSaleHoy('2026-12-14', [
+      { ...base, cantidad: 5, hora: '07:30', canal: 'mayorista', pedido: 'BB-1', salio: true },
+      { ...base, cantidad: 3, hora: '9:00 am', canal: 'calle', pedido: 'Calle · abc', cliente: 'Venta en la calle' },
+    ], [], [])
+    expect(r.filas.map((f) => [f.hora, f.salio, f.pedido, f.cliente])).toEqual([
+      ['7:30 am', true, 'BB-1', null],
+      ['9:00 am', false, null, 'Venta en la calle'],
+    ])
   })
 })

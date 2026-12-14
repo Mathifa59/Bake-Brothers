@@ -44,6 +44,8 @@ export interface FilaQueSale {
   /** Número de pedido (o «Calle · …»); null en la vitrina. */
   pedido: string | null
   cliente: string | null
+  /** Ya salió (entregado o salida confirmada). */
+  salio: boolean
 }
 
 export interface StockDestino {
@@ -83,6 +85,16 @@ export function cantidadVitrinaDelDia(fechaISO: string, v: LineaVitrina): number
   return esDomingoISO(fechaISO) && v.cantidadDomingo !== null ? v.cantidadDomingo : v.cantidad
 }
 
+/** «7:30 am», «4:30 pm»: una sola forma de escribir la hora, venga como venga («07:30», «7:30 am», «19:00»). */
+export function horaDeSalida(hora: string | null | undefined): string | null {
+  const texto = hora?.trim() || null
+  const m = minutosDelDia(texto)
+  if (m === null) return texto
+  const h24 = Math.floor(m / 60) % 24
+  const h = h24 % 12 === 0 ? 12 : h24 % 12
+  return `${h}:${String(m % 60).padStart(2, '0')} ${h24 < 12 ? 'am' : 'pm'}`
+}
+
 /** Ordena por hora de salida; lo que no tiene hora (o no se entiende) va al final. */
 export function compararPorHora(a: { minutos: number | null; destino: DestinoSalida; nombre: string }, b: { minutos: number | null; destino: DestinoSalida; nombre: string }): number {
   if (a.minutos === null && b.minutos !== null) return 1
@@ -112,15 +124,17 @@ export function armarQueSaleHoy(
     if (d.cantidad <= 0) continue
     const destino = destinoDeCanal(d.canal)
     filas.push({
-      hora: d.hora?.trim() || null,
+      hora: horaDeSalida(d.hora),
       minutos: minutosDelDia(d.hora),
       destino,
       nombre: d.nombre,
       tamano: d.tamano,
       sabor: d.sabor ?? null,
       cantidad: d.cantidad,
-      pedido: d.pedido,
+      // Una salida a calle no tiene número de pedido: se muestra con el nombre de la unidad («Venta en la calle»).
+      pedido: destino === 'ruta' ? null : d.pedido,
       cliente: d.cliente ?? null,
+      salio: d.salio === true,
     })
     if (d.origen === 'producto' && d.productId) {
       const s = fila(d.productId, d.nombre, d.tamano)
@@ -133,7 +147,7 @@ export function armarQueSaleHoy(
     const cantidad = cantidadVitrinaDelDia(fechaISO, v)
     if (cantidad <= 0) continue
     filas.push({
-      hora: v.hora?.trim() || null,
+      hora: horaDeSalida(v.hora),
       minutos: minutosDelDia(v.hora),
       destino: 'vitrina',
       nombre: v.nombre,
@@ -142,6 +156,7 @@ export function armarQueSaleHoy(
       cantidad,
       pedido: null,
       cliente: null,
+      salio: false,
     })
     const s = fila(v.productId, v.nombre, v.tamano)
     s.vitrinaPlan += cantidad
@@ -204,7 +219,7 @@ export function calcularFaltantes(demanda: readonly LineaDemanda[], producidos: 
       tamano: c.tamano,
       faltan,
       hora,
-      texto: `Faltan ${faltan} de ${nombreCompleto(c.nombre, c.tamano)} ${hora ? `para las ${hora}` : '(sin hora)'}`,
+      texto: `Faltan ${faltan} de ${nombreCompleto(c.nombre, c.tamano)} ${hora ? `para las ${horaDeSalida(hora)}` : '(sin hora)'}`,
     })
   }
   return out.sort((a, b) => (a.hora ?? '99:99').localeCompare(b.hora ?? '99:99') || a.nombre.localeCompare(b.nombre, 'es'))

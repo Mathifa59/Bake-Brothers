@@ -266,6 +266,13 @@ export async function guardarPuesto(
       if (!rows[0]) return { ok: false, error: 'NO_ENCONTRADO' }
       return { ok: true, puesto: { ...rows[0], orden: Number(rows[0].orden) } }
     }
+    // Un nombre que ya existe oculto vuelve a mostrarse (no se puede crear dos veces: el nombre es único sin mayúsculas).
+    const existente = await client.query(`select id, activo from puestos_turno where lower(nombre) = lower($1)`, [input.nombre!.trim()])
+    if (existente.rows[0]) {
+      if (existente.rows[0].activo) return { ok: false, error: 'PUESTO_REPETIDO' }
+      const { rows } = await client.query(`update puestos_turno set activo = true where id = $1 returning id, nombre, orden, activo`, [existente.rows[0].id])
+      return { ok: true, puesto: { ...rows[0], orden: Number(rows[0].orden) } }
+    }
     const { rows } = await client.query(
       `insert into puestos_turno (tenant_id, nombre, orden) values ($1, $2, coalesce($3, (select coalesce(max(orden), 0) + 1 from puestos_turno)))
        returning id, nombre, orden, activo`,

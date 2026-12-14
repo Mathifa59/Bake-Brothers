@@ -60,7 +60,7 @@ export async function generarQueSaleHoyPdf(d: DatosQueSalePdf, anchoMm: 58 | 80 
   if (d.filas.length === 0) doc.font('Helvetica').fontSize(fs1).text('Nada programado.', m, doc.y, { width: util })
   for (const f of d.filas) {
     const destino = NOMBRE_DESTINO[f.destino].toUpperCase()
-    fila(`${f.minutos === null ? 'Sin hora' : f.hora}  ${destino}`, String(f.cantidad), true)
+    fila(`${f.minutos === null ? 'Sin hora' : f.hora}  ${destino}${f.salio ? '  (SALIÓ)' : ''}`, String(f.cantidad), true)
     doc.font('Helvetica').fontSize(fs1).text(nombreCompleto(f), m, doc.y, { width: util })
     const quien = [f.pedido, f.cliente].filter(Boolean).join(' · ')
     if (quien) doc.fontSize(fs1 - 1).text(quien, m, doc.y, { width: util })

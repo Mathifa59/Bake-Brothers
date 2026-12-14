@@ -371,6 +371,7 @@ export {
   cantidadVitrinaDelDia,
   compararPorHora,
   destinoDeCanal,
+  horaDeSalida,
   NOMBRE_DESTINO,
   type DestinoSalida,
   type FilaQueSale,

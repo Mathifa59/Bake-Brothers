@@ -208,6 +208,12 @@ describe.skipIf(!hayBase)('Hoy: turno del equipo y qué sale (Fase 2, D1)', () =
       expect(r.statusCode).toBe(200)
       expect((await post('/api/dashboard/puestos', admin, { nombre: 'reparto prueba' })).json().error).toBe('PUESTO_REPETIDO')
       expect((await post('/api/dashboard/puestos', admin, { id: r.json().puesto.id, activo: false })).json().puesto.activo).toBe(false)
+      // Oculto no se pierde: sigue en la lista completa y escribirlo de nuevo lo vuelve a mostrar (no da «repetido»).
+      const todos = (await app.inject({ method: 'GET', url: '/api/dashboard/puestos', headers: admin })).json().puestos
+      expect(todos.find((p: { id: string }) => p.id === r.json().puesto.id).activo).toBe(false)
+      const otraVez = await post('/api/dashboard/puestos', admin, { nombre: 'REPARTO PRUEBA' })
+      expect(otraVez.statusCode).toBe(200)
+      expect(otraVez.json().puesto).toEqual(expect.objectContaining({ id: r.json().puesto.id, activo: true }))
     })
   })
 
@@ -270,7 +276,7 @@ describe.skipIf(!hayBase)('Hoy: turno del equipo y qué sale (Fase 2, D1)', () =
       const datos = await hoyDe(admin, `&fecha=${LUNES}`)
       // 6 producidos: 4 a la ruta de las 9:00, 2 al encargo de las 10:00 (le falta 1) y 0 a la ruta sin hora (le faltan 2).
       expect(datos.reservas[0]).toMatchObject({ porDestino: { ruta: 4, encargo: 2, mayorista: 0 }, paraVender: 0 })
-      expect(datos.faltantes).toEqual([expect.objectContaining({ faltan: 3, hora: '10:00', texto: expect.stringMatching(/^Faltan 3 de .+ para las 10:00$/) })])
+      expect(datos.faltantes).toEqual([expect.objectContaining({ faltan: 3, hora: '10:00', texto: expect.stringMatching(/^Faltan 3 de .+ para las 10:00 am$/) })])
       expect(datos.queSale.stock[0]).toMatchObject({ producido: 6, paraTienda: 0 })
       expect((await get(`/api/dashboard/produccion/plan?fecha=${LUNES}&sedeId=${sede}`, admin)).json().faltantes).toHaveLength(1)
     })
@@ -297,6 +303,22 @@ describe.skipIf(!hayBase)('Hoy: turno del equipo y qué sale (Fase 2, D1)', () =
           )
         ).rows[0].n
       expect(await reservadaOtra()).toBe(2)
+      // Editarla después de marcar lo producido (cambiar la hora) no le quita lo apartado: se suelta y se vuelve a apartar.
+      const editar = await app.inject({ method: 'PATCH', url: `/api/dashboard/unidades/salidas/${otra}`, headers: admin, payload: { horaSalida: '6:00 pm', items: [{ productId: cupcakes, cantidad: 2 }] } })
+      expect(editar.statusCode, editar.body).toBe(200)
+      expect(await reservadaOtra()).toBe(2)
+      // Una salida nueva planificada después de producir también se aparta en el momento (si alcanza: se produce 1 más).
+      await post('/api/dashboard/produccion/producido', admin, { fecha: LUNES, sedeId: sede, productId: cupcakes, tamano: null, cantidadProducida: 10 })
+      const nueva = await post('/api/dashboard/unidades/salidas', admin, { unidadId: calle, sedeId: sede, fecha: LUNES, horaSalida: '7:00 pm', items: [{ productId: cupcakes, cantidad: 1 }] })
+      expect(nueva.statusCode).toBe(201)
+      const reservadaNueva = (
+        await pool.query(
+          `select coalesce(sum(cantidad), 0)::int n from stock_movimientos where referencia_tipo = 'salida_unidad' and referencia_id = $1 and tipo in ('reserva','liberacion')`,
+          [nueva.json().id]
+        )
+      ).rows[0].n
+      expect(reservadaNueva).toBe(1)
+      expect((await post(`/api/dashboard/unidades/salidas/${nueva.json().id}/anular`, admin)).statusCode).toBe(200)
       expect((await post(`/api/dashboard/unidades/salidas/${otra}/anular`, admin)).statusCode).toBe(200)
       expect(await reservadaOtra()).toBe(0)
       expect((await hoyDe(admin, `&fecha=${LUNES}`)).reservas[0].porDestino).toMatchObject({ encargo: 3, ruta: 0 })
