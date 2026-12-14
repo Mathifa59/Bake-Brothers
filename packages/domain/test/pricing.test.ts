@@ -84,4 +84,12 @@ describe('subtotal', () => {
   it('carrito vacío = 0', () => {
     expect(calcularSubtotal([])).toBe(0)
   })
+  it('un producto sin tamaño se cobra al precio de catálogo, con céntimos', () => {
+    expect(precioPorTamano(7.9)).toBe(7.9)
+    expect(precioPorTamano(7.9, null)).toBe(7.9)
+    expect(precioPorTamano(8.9, 'Personal')).toBe(8.9)
+    expect(precioPorTamano(11.9, 'Caja x18')).toBe(11.9) // tamaño sin factor ni precio propio
+    expect(calcularPrecioLinea({ precioBase: 7.9 })).toBe(7.9)
+    expect(calcularSubtotal([{ precioLinea: calcularPrecioLinea({ precioBase: 7.9 }), cantidad: 2 }])).toBeCloseTo(15.8, 10)
+  })
 })

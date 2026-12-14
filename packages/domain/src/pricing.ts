@@ -22,6 +22,9 @@ export function precioPorTamano(
 ): number {
   if (precioTamano != null) return precioTamano
   const factor = tamano ? (SIZE_FACTORS[tamano as keyof typeof SIZE_FACTORS] ?? 1) : 1
+  // Sin factor (producto sin tamaño, o tamaño sin factor) el precio es el de catálogo tal cual: S/ 7.90 es 7.90.
+  // Antes se redondeaba a soles enteros también aquí y una empanada de 7.90 se cobraba 8.00.
+  if (factor === 1) return precioBase
   return Math.round(precioBase * factor)
 }
 
