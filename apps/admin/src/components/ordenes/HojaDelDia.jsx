@@ -13,6 +13,35 @@ export function diaCorto(iso) {
 }
 const ddmm = (iso) => iso.split('-').slice(1).reverse().join('/')
 
+// Formularios abiertos en la pantalla (cobrar una orden, «Otra cantidad», «Ajustar»…). Mientras haya alguno, la barra
+// fija de abajo se esconde para no taparlo. Un contador a nivel de módulo: cada formulario avisa al abrirse y al cerrarse.
+let formulariosAbiertos = 0
+const oyentes = new Set()
+const avisar = () => oyentes.forEach((f) => f(formulariosAbiertos))
+
+/** Mientras `abierto` sea true, la barra «Hoja del día» se esconde. Lo usa cada formulario que se abre dentro de la lista. */
+export function useTapaBarraHoja(abierto) {
+  useEffect(() => {
+    if (!abierto) return
+    formulariosAbiertos++
+    avisar()
+    return () => {
+      formulariosAbiertos--
+      avisar()
+    }
+  }, [abierto])
+}
+
+function useHayFormularioAbierto() {
+  const [n, setN] = useState(formulariosAbiertos)
+  useEffect(() => {
+    oyentes.add(setN)
+    setN(formulariosAbiertos)
+    return () => oyentes.delete(setN)
+  }, [])
+  return n > 0
+}
+
 /**
  * Barra fija abajo: «Hoja del lunes 15/12 · Cedros» con «Imprimir hoja del 15/12». Abre la vista previa del PDF
  * dentro del panel (responsables opcionales, Imprimir y Descargar). Las hojas parciales van en «Más».
@@ -21,7 +50,9 @@ const ddmm = (iso) => iso.split('-').slice(1).reverse().join('/')
 export default function HojaDelDiaBarra({ fecha, sedeId, esAdmin, nombreLocal, parciales = [], oculta = false }) {
   const [abierta, setAbierta] = useState(null)
   const [menu, setMenu] = useState(false)
-  if (oculta) return null
+  const hayFormulario = useHayFormularioAbierto()
+  // La vista previa ya abierta sigue visible aunque se abra un formulario: solo se esconde la barra.
+  if (oculta || hayFormulario) return abierta ? <VistaPreviaHoja hoja={abierta} fecha={fecha} sedeId={sedeId} esAdmin={esAdmin} onCerrar={() => setAbierta(null)} /> : null
   return (
     <>
       <div className="sticky bottom-[calc(var(--nav-inferior,0px)+0.75rem)] z-20 mt-4">

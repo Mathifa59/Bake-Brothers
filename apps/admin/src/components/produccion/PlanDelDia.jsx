@@ -6,13 +6,14 @@ import { useAuth } from '../../context/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { useAhora, useDatosVivos } from '../../lib/datos'
 import { ajustarReserva, marcarProducido, traerPlanDelDia } from '../../lib/apiClient'
-import HojaDelDiaBarra from '../ordenes/HojaDelDia'
+import HojaDelDiaBarra, { useTapaBarraHoja } from '../ordenes/HojaDelDia'
 import { fechaCorta } from '../../utils/formato'
 import { mensajeDeError } from '../../utils/ordenes'
 import { Cargando, ErrorCarga, Pill, Tarjeta } from '../bakeos/ui'
 
 function LineaPlan({ linea, reserva, puedeMarcar, motivoNoPuede, onMarcar, onAjustar, guardando }) {
   const [otra, setOtra] = useState(false)
+  useTapaBarraHoja(otra)
   const [cantidad, setCantidad] = useState(String(linea.total))
   const producida = linea.producida
   const nombre = linea.sabor ? `${linea.nombre} — ${linea.sabor}` : linea.nombre
@@ -109,6 +110,7 @@ function LineaPlan({ linea, reserva, puedeMarcar, motivoNoPuede, onMarcar, onAju
 /** «50 producidos · 20 reservados · 30 para vender · Ajustar»: lo de los encargos queda apartado del stock. */
 function ReservaLinea({ reserva, producida, puedeAjustar, onAjustar }) {
   const [abierto, setAbierto] = useState(false)
+  useTapaBarraHoja(abierto)
   const [n, setN] = useState(String(reserva.reservados))
   const [motivo, setMotivo] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -185,6 +187,14 @@ function ReservaLinea({ reserva, producida, puedeAjustar, onAjustar }) {
   )
 }
 
+/** Reemplaza (o agrega) la reserva de una línea del plan con lo que devolvió la API. */
+function conReserva(reservas, linea, cambios) {
+  const lista = reservas ?? []
+  const es = (r) => r.productId === linea.productId && (r.tamano ?? null) === (linea.tamano ?? null)
+  if (lista.some(es)) return lista.map((r) => (es(r) ? { ...r, ...cambios } : r))
+  return [...lista, { productId: linea.productId, tamano: linea.tamano ?? null, saldo: null, reservados: 0, paraVender: null, ...cambios }]
+}
+
 /**
  * Plan del día: lo que se produce POR PEDIDO (órdenes, encargos, Rappi, catering, tienda) más lo que se produce PARA
  * VITRINA (plan fijo por sede). Al marcar un producto como producido entra al stock de esa sede y se apartan los
@@ -212,7 +222,7 @@ export default function PlanDelDia() {
       .then(({ data }) => setSedes(data ?? []))
   }, [esAdmin])
 
-  const { datos: plan, error, recargar } = useDatosVivos(() => traerPlanDelDia(fecha, esAdmin ? sedeId || null : null), {
+  const { datos: plan, error, recargar, ajustarDatos } = useDatosVivos(() => traerPlanDelDia(fecha, esAdmin ? sedeId || null : null), {
     tablas: ['orders'],
     deps: [fecha, sedeId],
     refrescarCadaMs: 60_000,
@@ -222,14 +232,20 @@ export default function PlanDelDia() {
     setGuardando(linea.clave)
     setErrorAccion(null)
     try {
-      await marcarProducido({
+      const r = await marcarProducido({
         fecha,
         ...(esAdmin ? { sedeId } : {}),
         productId: linea.productId,
         tamano: linea.tamano,
         cantidadProducida,
       })
-      recargar()
+      // La tarjeta cambia apenas responde la API (producidos · reservados · para vender), y después se recarga el plan.
+      ajustarDatos((p) => ({
+        ...p,
+        lineas: p.lineas.map((l) => (l.clave === linea.clave ? { ...l, producida: cantidadProducida } : l)),
+        reservas: conReserva(p.reservas, linea, { saldo: r?.cantidadStock ?? null, reservados: r?.reservadosDelDia ?? 0, paraVender: r?.paraVender ?? null }),
+      }))
+      await recargar()
     } catch (err) {
       setErrorAccion(mensajeDeError(err))
     } finally {
@@ -240,8 +256,12 @@ export default function PlanDelDia() {
   const ajustar = async (linea, reservados, motivo) => {
     setErrorAccion(null)
     try {
-      await ajustarReserva({ fecha, ...(esAdmin ? { sedeId } : {}), productId: linea.productId, tamano: linea.tamano, reservados, motivo })
-      recargar()
+      const r = await ajustarReserva({ fecha, ...(esAdmin ? { sedeId } : {}), productId: linea.productId, tamano: linea.tamano, reservados, motivo })
+      ajustarDatos((p) => ({
+        ...p,
+        reservas: conReserva(p.reservas, linea, { reservados: r?.reservadosDelDia ?? reservados, paraVender: r?.paraVender ?? null }),
+      }))
+      await recargar()
       return true
     } catch (err) {
       setErrorAccion(mensajeDeError(err))

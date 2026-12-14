@@ -89,7 +89,8 @@ export async function cargarPlanDelDia(
      left join products p on p.id = oi.product_id
      left join categories c on c.id = p.category_id
      left join catering_items ci on ci.id = oi.catering_item_id
-     where o.tenant_id = $1 and o.fecha_entrega = $2 and o.estado = any($3) ${filtroSede}`,
+     -- Una venta de mostrador (0068) no es un encargo: ya salió de la vitrina, no se produce por pedido.
+     where o.tenant_id = $1 and o.fecha_entrega = $2 and o.estado = any($3) and not o.es_mostrador ${filtroSede}`,
     params
   )
 
@@ -472,7 +473,7 @@ export async function cargarAgendados(
      left join categories c on c.id = p.category_id
      left join catering_items ci on ci.id = oi.catering_item_id
      where o.tenant_id = $1 and o.fecha_entrega = $2
-       and o.estado <> all($3) and o.canal <> all($4)
+       and o.estado <> all($3) and o.canal <> all($4) and not o.es_mostrador
        ${sedeId ? 'and o.sede_id = $5' : ''}
      order by o.horario_entrega, cu.nombre, o.numero, oi.id`,
     sedeId

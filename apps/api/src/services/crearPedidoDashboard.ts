@@ -254,6 +254,9 @@ export async function crearPedidoDashboard(
     itemsParaInsertar
   )
 
+  // Venta de mostrador (0068): no es un encargo — no va a Órdenes → Encargos, ni al plan de producción, ni a agendados.
+  if (mostrador) await client.query(`update orders set es_mostrador = true where id = $1`, [orderId])
+
   // Documento y canje (0063): solo se escriben cuando no son los valores por defecto.
   if (esCanje) {
     await client.query(

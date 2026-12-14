@@ -57,9 +57,10 @@ export function useDatosVivos(cargar, { tablas = [], deps = [], refrescarCadaMs 
   cargarRef.current = cargar
   const version = useRef(0)
 
+  // Devuelve la promesa: quien acaba de guardar algo puede esperar a ver el dato nuevo.
   const recargar = () => {
     const mia = ++version.current
-    cargarRef
+    return cargarRef
       .current()
       .then((datos) => {
         if (mia === version.current) setEstado({ datos, error: null })
@@ -67,6 +68,13 @@ export function useDatosVivos(cargar, { tablas = [], deps = [], refrescarCadaMs 
       .catch((err) => {
         if (mia === version.current) setEstado((e) => ({ ...e, error: err.message ?? String(err) }))
       })
+  }
+
+  // Aplica en pantalla lo que la API ya confirmó (p. ej. «producido») sin esperar a la próxima carga. Invalida las
+  // cargas en curso: traerían el dato de antes y lo pisarían.
+  const ajustarDatos = (cambio) => {
+    version.current++
+    setEstado((e) => (e.datos === null ? e : { datos: cambio(e.datos), error: null }))
   }
 
   useEffect(() => {
@@ -83,7 +91,7 @@ export function useDatosVivos(cargar, { tablas = [], deps = [], refrescarCadaMs 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tablas.join(','), refrescarCadaMs, ...deps])
 
-  return { datos: estado.datos, error: estado.error, cargando: estado.datos === null && !estado.error, recargar }
+  return { datos: estado.datos, error: estado.error, cargando: estado.datos === null && !estado.error, recargar, ajustarDatos }
 }
 
 /** Cambia el estado de un pedido (RLS decide si tienes permiso; el trigger de la base valida la transición). Devuelve null si salió bien o el mensaje de error. */

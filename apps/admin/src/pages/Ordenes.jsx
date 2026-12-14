@@ -12,7 +12,7 @@ import { fechaDeLaDireccion, localDeLaDireccion, mensajeDeError, ordenarEmpanada
 import { Cargando, ErrorCarga, Pill, Portada, Tarjeta } from '../components/bakeos/ui'
 import FormMayorista from '../components/ordenes/FormMayorista'
 import FormRappi from '../components/ordenes/FormRappi'
-import HojaDelDiaBarra from '../components/ordenes/HojaDelDia'
+import HojaDelDiaBarra, { useTapaBarraHoja } from '../components/ordenes/HojaDelDia'
 import { MEDIOS } from '../components/caja/TicketCaja'
 import { cobrarPedido, cobradoDelDia } from '../lib/apiClient'
 
@@ -58,6 +58,8 @@ async function cargarOrdenes(fecha, sedeId) {
       )
       .eq('fecha_entrega', fecha)
       .neq('estado', 'draft')
+      // Una venta de mostrador («Se lleva ahora», en caja) no es una orden ni un encargo (0068).
+      .eq('es_mostrador', false)
     if (sedeId) q = q.eq('sede_id', sedeId)
     return q.order('horario_entrega', { ascending: true })
   })
@@ -106,6 +108,7 @@ function estaPagada(o, cobrado) {
 
 function CobroEnOrden({ orden, cobrado, onCobrada }) {
   const [abierto, setAbierto] = useState(false)
+  useTapaBarraHoja(abierto)
   const [medio, setMedio] = useState('efectivo')
   const [totalTexto, setTotalTexto] = useState('')
   const [enviando, setEnviando] = useState(false)
