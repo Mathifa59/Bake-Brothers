@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { consultasALaVez, type Consultor } from '../db.js'
 import { registrarMovimientoStock } from './movimientosStock.js'
 import { estadoReservasDelDia, reservarEncargos, type ResultadoReservar } from './reservas.js'
 import {
@@ -87,7 +88,7 @@ interface FilaDemanda {
 }
 
 export async function cargarPlanDelDia(
-  client: pg.PoolClient,
+  client: Consultor,
   tenantId: string,
   fechaISO: string,
   sedeId: string | null
@@ -96,7 +97,9 @@ export async function cargarPlanDelDia(
   const params: unknown[] = [tenantId, fechaISO, ESTADOS_EN_PLAN]
   if (sedeId) params.push(sedeId)
 
-  const { rows } = await client.query<FilaDemanda>(
+  // Todo lo que no depende de otra consulta se pide a la vez (con el pool, en varias conexiones): la base está lejos de la
+  // API y hacerlas una tras otra sumaba varios segundos.
+  const pDemanda = () => client.query<FilaDemanda>(
     `select o.numero as pedido, o.horario_entrega as hora, o.canal, cu.nombre as cliente,
             oi.product_id, oi.nombre_producto, oi.tamano, oi.cantidad, oi.catering_item_id, oi.sabor, oi.combo_id,
             p.area_produccion as area, p.modo_produccion as modo, (c.nombre = 'Empanadas') as es_empanada,
@@ -111,6 +114,44 @@ export async function cargarPlanDelDia(
      where o.tenant_id = $1 and o.fecha_entrega = $2 and o.estado = any($3) and not o.es_mostrador ${filtroSede}`,
     params
   )
+  const pCalle = () => client.query(
+    `select s.id as salida, s.hora_salida as hora, un.nombre as unidad, si.product_id, si.nombre_producto, si.tamano,
+            case when s.estado = 'salio' then coalesce(si.cantidad_salio, 0) else si.cantidad end as cantidad, (s.estado = 'salio') as salio,
+            p.area_produccion as area, p.modo_produccion as modo, (c.nombre = 'Empanadas') as es_empanada
+       from salidas_unidad s
+       join unidades_negocio un on un.id = s.unidad_id
+       join salidas_unidad_items si on si.salida_id = s.id
+       join products p on p.id = si.product_id
+       left join categories c on c.id = p.category_id
+      where s.fecha = $1 and s.estado in ('planificada', 'salio') ${sedeId ? 'and s.sede_id = $2' : ''}`,
+    sedeId ? [fechaISO, sedeId] : [fechaISO]
+  )
+  const pVit = () => client.query(
+    `select pv.product_id, p.nombre, ps.tamano, pv.cantidad, pv.cantidad_domingo, pv.hora_salida, p.area_produccion as area, (c.nombre = 'Empanadas') as es_empanada
+     from plan_vitrina pv
+     join products p on p.id = pv.product_id
+     left join categories c on c.id = p.category_id
+     left join product_sizes ps on ps.id = pv.product_size_id
+     ${sedeId ? 'where pv.sede_id = $1' : ''}`,
+    sedeId ? [sedeId] : []
+  )
+  const pProd = () => client.query(
+    `select pd.product_id, ps.tamano, sum(pd.cantidad_producida)::int as producida
+     from produccion_dia pd
+     left join product_sizes ps on ps.id = pd.product_size_id
+     where pd.fecha = $1 ${sedeId ? 'and pd.sede_id = $2' : ''}
+     group by pd.product_id, ps.tamano`,
+    sedeId ? [fechaISO, sedeId] : [fechaISO]
+  )
+  const pContadores = () => client.query(
+    `select count(*) filter (where o.estado = 'payment_pending')::int as pago_pendiente,
+            count(*) filter (where o.sede_id is null and o.estado = any($3))::int as sin_asignar
+     from orders o
+     where o.tenant_id = $1 and o.fecha_entrega = $2`,
+    [tenantId, fechaISO, ESTADOS_EN_PLAN]
+  )
+  const pReservas = () => (sedeId ? estadoReservasDelDia(client, fechaISO, sedeId) : Promise.resolve(null))
+  const [{ rows }, { rows: calle }, { rows: vit }, { rows: prod }, { rows: contadores }, estadoReservas] = await consultasALaVez(client, [pDemanda, pCalle, pVit, pProd, pContadores, pReservas] as const)
 
   const demanda: LineaDemanda[] = []
   const combos: { fila: FilaDemanda }[] = []
@@ -153,18 +194,6 @@ export async function cargarPlanDelDia(
 
   // Salidas a calle: lo planificado (o, ya confirmada, lo que salió de verdad) para ese día entra a la producción como
   // demanda por pedido, igual que una orden. Las órdenes de mayoristas ya entran arriba (son pedidos).
-  const { rows: calle } = await client.query(
-    `select s.id as salida, s.hora_salida as hora, un.nombre as unidad, si.product_id, si.nombre_producto, si.tamano,
-            case when s.estado = 'salio' then coalesce(si.cantidad_salio, 0) else si.cantidad end as cantidad, (s.estado = 'salio') as salio,
-            p.area_produccion as area, p.modo_produccion as modo, (c.nombre = 'Empanadas') as es_empanada
-       from salidas_unidad s
-       join unidades_negocio un on un.id = s.unidad_id
-       join salidas_unidad_items si on si.salida_id = s.id
-       join products p on p.id = si.product_id
-       left join categories c on c.id = p.category_id
-      where s.fecha = $1 and s.estado in ('planificada', 'salio') ${sedeId ? 'and s.sede_id = $2' : ''}`,
-    sedeId ? [fechaISO, sedeId] : [fechaISO]
-  )
   for (const r of calle) {
     const cantidad = Number(r.cantidad)
     if (cantidad <= 0) continue
@@ -188,9 +217,16 @@ export async function cargarPlanDelDia(
   // Combos: los de composición fija se expanden a sus productos. Los que permiten cambios ya traen su selección
   // como líneas de producto del mismo pedido (a precio 0); sin selección no hay nada que expandir.
   let combosSinDetalle = 0
-  if (combos.length > 0) {
-    const ids = [...new Set(combos.map((c) => c.fila.combo_id!))]
-    const { rows: comps } = await client.query(
+  // Segunda vuelta, también a la vez: la composición de los combos y las etiquetas de los tamaños reservados.
+  const idsTam = (estadoReservas ?? []).map((e) => e.sizeId).filter((x): x is string => Boolean(x))
+  const pTam = () =>
+    idsTam.length
+    ? client.query<{ id: string; tamano: string }>(`select id, tamano from product_sizes where id = any($1::uuid[])`, [idsTam])
+    : Promise.resolve({ rows: [] as { id: string; tamano: string }[] })
+  const idsCombo = [...new Set(combos.map((c) => c.fila.combo_id!))]
+  const pComps = () =>
+    idsCombo.length
+    ? client.query(
       `select cb.id as combo_id, cb.permite_cambios, cbi.cantidad, p.id as product_id, p.nombre, p.area_produccion as area,
               p.modo_produccion as modo, (c.nombre = 'Empanadas') as es_empanada, ps.tamano
        from combos cb
@@ -199,8 +235,11 @@ export async function cargarPlanDelDia(
        left join categories c on c.id = p.category_id
        left join product_sizes ps on ps.id = cbi.product_size_id
        where cb.id = any($1::uuid[])`,
-      [ids]
+      [idsCombo]
     )
+    : Promise.resolve({ rows: [] as any[] })
+  const [{ rows: tam }, { rows: comps }] = await consultasALaVez(client, [pTam, pComps] as const)
+  if (combos.length > 0) {
     for (const { fila } of combos) {
       const delCombo = comps.filter((x) => x.combo_id === fila.combo_id)
       if (delCombo[0]?.permite_cambios) {
@@ -229,16 +268,6 @@ export async function cargarPlanDelDia(
     }
   }
 
-  const paramsSede = sedeId ? [sedeId] : []
-  const { rows: vit } = await client.query(
-    `select pv.product_id, p.nombre, ps.tamano, pv.cantidad, pv.cantidad_domingo, pv.hora_salida, p.area_produccion as area, (c.nombre = 'Empanadas') as es_empanada
-     from plan_vitrina pv
-     join products p on p.id = pv.product_id
-     left join categories c on c.id = p.category_id
-     left join product_sizes ps on ps.id = pv.product_size_id
-     ${sedeId ? 'where pv.sede_id = $1' : ''}`,
-    paramsSede
-  )
   const vitrina: VitrinaConHora[] = vit.map((v) => ({
     hora: v.hora_salida ?? null,
     productId: v.product_id,
@@ -250,32 +279,12 @@ export async function cargarPlanDelDia(
     esEmpanada: v.es_empanada ?? false,
   }))
 
-  const { rows: prod } = await client.query(
-    `select pd.product_id, ps.tamano, sum(pd.cantidad_producida)::int as producida
-     from produccion_dia pd
-     left join product_sizes ps on ps.id = pd.product_size_id
-     where pd.fecha = $1 ${sedeId ? 'and pd.sede_id = $2' : ''}
-     group by pd.product_id, ps.tamano`,
-    sedeId ? [fechaISO, sedeId] : [fechaISO]
-  )
   const producidos: ProducidoDia[] = prod.map((p) => ({ productId: p.product_id, tamano: p.tamano, cantidadProducida: p.producida }))
-
-  const { rows: contadores } = await client.query(
-    `select count(*) filter (where o.estado = 'payment_pending')::int as pago_pendiente,
-            count(*) filter (where o.sede_id is null and o.estado = any($3))::int as sin_asignar
-     from orders o
-     where o.tenant_id = $1 and o.fecha_entrega = $2`,
-    [tenantId, fechaISO, ESTADOS_EN_PLAN]
-  )
 
   const lineas = armarPlanDelDia(fechaISO, demanda, vitrina, producidos)
   let reservas: PlanDelDia['reservas'] = []
-  if (sedeId) {
-    const estado = await estadoReservasDelDia(client, fechaISO, sedeId)
-    const ids = estado.map((e) => e.sizeId).filter((x): x is string => Boolean(x))
-    const { rows: tam } = ids.length
-      ? await client.query<{ id: string; tamano: string }>(`select id, tamano from product_sizes where id = any($1::uuid[])`, [ids])
-      : { rows: [] as { id: string; tamano: string }[] }
+  if (estadoReservas) {
+    const estado = estadoReservas
     const etiqueta = new Map(tam.map((t) => [t.id, t.tamano]))
     reservas = estado.map((e) => ({
       productId: e.productId,

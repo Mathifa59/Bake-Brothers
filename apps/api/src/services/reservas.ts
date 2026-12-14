@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import type { Consultor } from '../db.js'
 import { minutosDelDia } from '@bakebrothers/domain'
 import { registrarMovimientoStock } from './movimientosStock.js'
 
@@ -190,7 +191,7 @@ export interface EstadoReservaSku {
 }
 
 /** Producidos · reservados · para vender, por producto del día en un local. */
-export async function estadoReservasDelDia(client: pg.PoolClient, fechaISO: string, sedeId: string): Promise<EstadoReservaSku[]> {
+export async function estadoReservasDelDia(client: Consultor, fechaISO: string, sedeId: string): Promise<EstadoReservaSku[]> {
   const { rows } = await client.query(
     `with movs as (
        select m.product_id, m.product_size_id, m.cantidad,

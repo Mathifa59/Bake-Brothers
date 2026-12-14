@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { ajustarReserva } from '../services/reservas.js'
 import { z } from 'zod'
-import { contextoTx, withTenantTx } from '../db.js'
+import { contextoTx, pool, withTenantTx } from '../db.js'
 import { exigirPerfil, verificarJwtOperador, veTodosLosLocalesEn, type OperadorAutenticado } from '../auth/verificarJwtOperador.js'
 import type { AreaDeLocal } from '@bakebrothers/domain'
 import { avisarAlEquipo } from '../services/avisos.js'
@@ -132,7 +132,8 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const q = consultaDia.parse(req.query)
     const sede = resolverSede(req.operador!, q.sedeId, 'produccion')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
-    return withTenantTx(contextoTx(req), (client) => cargarPlanDelDia(client, req.tenantId, q.fecha, sede.sedeId))
+    // Solo lectura: con el pool, para que las consultas del plan vayan a la vez.
+    return cargarPlanDelDia(pool, req.tenantId, q.fecha, sede.sedeId)
   })
 
   app.post('/api/dashboard/produccion/producido', produccion, async (req, reply) => {

@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
 import { fechaLimaISO } from '@bakebrothers/domain'
-import { contextoTx, withTenantTx } from '../db.js'
+import { contextoTx, pool, withTenantTx, type Consultor } from '../db.js'
 import { verificarJwtOperador, type OperadorAutenticado } from '../auth/verificarJwtOperador.js'
 import {
   agregarPendiente,
@@ -41,7 +41,7 @@ const puedeIniciar = (o: OperadorAutenticado, sedeId: string) => esAdministracio
 const puedeEditar = (o: OperadorAutenticado, t: TurnoEquipo | null): t is TurnoEquipo =>
   !!t && !t.cerradoEn && (esAdministracion(o) || t.lider.id === o.id)
 
-async function sedeDeHoy(client: pg.PoolClient, o: OperadorAutenticado, pedida: string | undefined): Promise<string | null> {
+async function sedeDeHoy(client: Consultor, o: OperadorAutenticado, pedida: string | undefined): Promise<string | null> {
   if (!esAdministracion(o) && o.sedeId) return o.sedeId
   if (pedida) {
     const { rows } = await client.query(`select id from sedes where id = $1 and activo`, [pedida])
@@ -111,16 +111,18 @@ export function dashboardHoyRoutes(app: FastifyInstance) {
     const o = req.operador!
     const hoy = fechaLimaISO(new Date())
     const dia = soloVeHoy(o) ? hoy : (q.fecha ?? hoy)
-    const r = await withTenantTx(contextoTx(req), async (client) => {
-      const sedeId = await sedeDeHoy(client, o, q.sedeId)
-      if (!sedeId) return null
-      const datos = await cargarHoy(client, req.tenantId, { sedeId, fecha: dia, hoy, usuarioId: o.id })
-      if (!datos) return null
-      const eligeLocal = esAdministracion(o) || !o.sedeId
-      const { rows: sedes } = eligeLocal ? await client.query(`select id, nombre from sedes where activo order by nombre`) : { rows: [] }
+    // Solo lectura: sin transacción, con el pool, para que las consultas vayan a la vez en varias conexiones.
+    const eligeLocal = esAdministracion(o) || !o.sedeId
+    const { rows: sedes } = eligeLocal
+      ? await pool.query<{ id: string; nombre: string }>(`select id, nombre from sedes where activo order by nombre`)
+      : { rows: [] as { id: string; nombre: string }[] }
+    const sedeId = eligeLocal ? (q.sedeId ? (sedes.find((x) => x.id === q.sedeId)?.id ?? null) : (sedes[0]?.id ?? null)) : o.sedeId
+    const datos = sedeId ? await cargarHoy(pool, req.tenantId, { sedeId, fecha: dia, hoy, usuarioId: o.id }) : null
+    let r = null
+    if (sedeId && datos) {
       const abierto = datos.turno && !datos.turno.cerradoEn ? datos.turno : null
       const editar = puedeEditar(o, abierto)
-      return {
+      r = {
         ...datos,
         hoy,
         soloHoy: soloVeHoy(o),
@@ -132,7 +134,7 @@ export function dashboardHoyRoutes(app: FastifyInstance) {
           esAdministracion: esAdministracion(o),
         },
       }
-    })
+    }
     if (!r) return reply.code(400).send({ ok: false, error: 'SEDE_NO_VALIDA' })
     return r
   })
@@ -232,10 +234,8 @@ export function dashboardHoyRoutes(app: FastifyInstance) {
     const o = req.operador!
     const hoy = fechaLimaISO(new Date())
     const dia = soloVeHoy(o) ? hoy : (q.fecha ?? hoy)
-    const datos = await withTenantTx(contextoTx(req), async (client) => {
-      const sedeId = await sedeDeHoy(client, o, q.sedeId)
-      return sedeId ? cargarHoy(client, req.tenantId, { sedeId, fecha: dia, hoy, usuarioId: o.id }) : null
-    })
+    const sedeId = await sedeDeHoy(pool, o, q.sedeId)
+    const datos = sedeId ? await cargarHoy(pool, req.tenantId, { sedeId, fecha: dia, hoy, usuarioId: o.id }) : null
     if (!datos) return reply.code(400).send({ ok: false, error: 'SEDE_NO_VALIDA' })
     const impreso = new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' }).format(new Date())
     const pdf = await generarQueSaleHoyPdf(

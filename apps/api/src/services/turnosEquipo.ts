@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { consultasALaVez, type Consultor } from '../db.js'
 import { cargarPlanDelDia, type PlanDelDia } from './planProduccionDia.js'
 
 /**
@@ -57,7 +58,7 @@ function aTurno(r: Record<string, unknown>): TurnoEquipo {
   }
 }
 
-export async function turnoEquipoAbierto(client: pg.PoolClient, sedeId: string): Promise<TurnoEquipo | null> {
+export async function turnoEquipoAbierto(client: Consultor, sedeId: string): Promise<TurnoEquipo | null> {
   const { rows } = await client.query(`${SELECT_TURNO} where t.sede_id = $1 and t.cerrado_en is null`, [sedeId])
   return rows[0] ? aTurno(rows[0]) : null
 }
@@ -68,7 +69,7 @@ export async function turnoEquipoPorId(client: pg.PoolClient, id: string): Promi
 }
 
 /** El último turno cerrado del local que todavía nadie recibió (solo el más reciente cuenta). */
-export async function turnoPorRecibir(client: pg.PoolClient, sedeId: string): Promise<TurnoEquipo | null> {
+export async function turnoPorRecibir(client: Consultor, sedeId: string): Promise<TurnoEquipo | null> {
   const { rows } = await client.query(`${SELECT_TURNO} where t.sede_id = $1 and t.cerrado_en is not null order by t.cerrado_en desc limit 1`, [sedeId])
   const t = rows[0] ? aTurno(rows[0]) : null
   return t && !t.recibidoEn ? t : null
@@ -246,7 +247,7 @@ export interface Puesto {
   activo: boolean
 }
 
-export async function listarPuestos(client: pg.PoolClient, soloActivos = false): Promise<Puesto[]> {
+export async function listarPuestos(client: Consultor, soloActivos = false): Promise<Puesto[]> {
   const { rows } = await client.query(`select id, nombre, orden, activo from puestos_turno ${soloActivos ? 'where activo' : ''} order by orden, nombre`)
   return rows.map((r) => ({ id: r.id, nombre: r.nombre, orden: Number(r.orden), activo: r.activo }))
 }
@@ -322,49 +323,61 @@ export interface DatosHoy {
 }
 
 export async function cargarHoy(
-  client: pg.PoolClient,
+  client: Consultor,
   tenantId: string,
   input: { sedeId: string; fecha: string; hoy: string; usuarioId: string }
 ): Promise<DatosHoy | null> {
-  const { rows: sede } = await client.query(`select id, nombre from sedes where id = $1`, [input.sedeId])
+  // Primera tanda, todo a la vez (la base está lejos de la API: una tras otra sumaban ~9 s en producción).
+  const esHoy = input.fecha === input.hoy
+  const [{ rows: sede }, { rows: delDia }, abierto, porRecibir, { rows: equipo }, { rows: misPend }, plan, puestos] = await consultasALaVez(client, [
+    () => client.query(`select id, nombre from sedes where id = $1`, [input.sedeId]),
+    () => client.query(`${SELECT_TURNO} where t.sede_id = $1 and t.fecha = $2 order by t.numero_turno`, [input.sedeId, input.fecha]),
+    () => (esHoy ? turnoEquipoAbierto(client, input.sedeId) : Promise.resolve(null)),
+    () => (esHoy ? turnoPorRecibir(client, input.sedeId) : Promise.resolve(null)),
+    () => client.query(
+      `select id, coalesce(nombre, usuario, 'Sin nombre') as nombre from usuarios_dashboard
+        where activo and (sede_id = $1 or sede_id is null) order by nombre`,
+      [input.sedeId]
+    ),
+    () => client.query(
+      `select id, texto from turnos_equipo_pendientes where sede_id = $1 and responsable_id = $2 and hecho_en is null order by creado_en`,
+      [input.sedeId, input.usuarioId]
+    ),
+    () => cargarPlanDelDia(client, tenantId, input.fecha, input.sedeId),
+    () => listarPuestos(client, true),
+  ] as const)
   if (!sede[0]) return null
-  const { rows: delDia } = await client.query(`${SELECT_TURNO} where t.sede_id = $1 and t.fecha = $2 order by t.numero_turno`, [input.sedeId, input.fecha])
   const turnosDelDia = delDia.map(aTurno)
-  const abierto = input.fecha === input.hoy ? await turnoEquipoAbierto(client, input.sedeId) : null
   const turno = abierto ?? turnosDelDia[turnosDelDia.length - 1] ?? null
-  const porRecibir = input.fecha === input.hoy ? await turnoPorRecibir(client, input.sedeId) : null
 
-  const { rows: equipo } = await client.query(
-    `select id, coalesce(nombre, usuario, 'Sin nombre') as nombre from usuarios_dashboard
-      where activo and (sede_id = $1 or sede_id is null) order by nombre`,
-    [input.sedeId]
-  )
-
+  // Segunda tanda (necesita saber qué turno se muestra), también a la vez.
   let asignaciones: DatosHoy['asignaciones'] = []
   let prioridades: DatosHoy['prioridades'] = []
   let pendientes: DatosHoy['pendientes'] = []
   if (turno) {
-    const { rows: a } = await client.query(
-      `select a.id, a.usuario_id, coalesce(u.nombre, u.usuario, 'Sin nombre') as nombre, a.puesto_id, p.nombre as puesto
-         from turnos_equipo_puestos a
-         join usuarios_dashboard u on u.id = a.usuario_id
-         join puestos_turno p on p.id = a.puesto_id
-        where a.turno_id = $1 order by p.orden, nombre`,
-      [turno.id]
-    )
+    const [{ rows: a }, { rows: pr }, { rows: pe }] = await consultasALaVez(client, [
+      () => client.query(
+        `select a.id, a.usuario_id, coalesce(u.nombre, u.usuario, 'Sin nombre') as nombre, a.puesto_id, p.nombre as puesto
+           from turnos_equipo_puestos a
+           join usuarios_dashboard u on u.id = a.usuario_id
+           join puestos_turno p on p.id = a.puesto_id
+          where a.turno_id = $1 order by p.orden, nombre`,
+        [turno.id]
+      ),
+      () => client.query(`select id, texto, orden from turnos_equipo_prioridades where turno_id = $1 order by orden, creado_en`, [turno.id]),
+      () => client.query(
+        `select pe.id, pe.texto, pe.responsable_id, coalesce(r.nombre, r.usuario) as responsable, pe.hecho_en,
+                coalesce(h.nombre, h.usuario) as hecho_por, pe.turno_origen_id <> pe.turno_id as de_antes
+           from turnos_equipo_pendientes pe
+           left join usuarios_dashboard r on r.id = pe.responsable_id
+           left join usuarios_dashboard h on h.id = pe.hecho_por
+          where pe.turno_id = $1
+          order by (pe.hecho_en is not null), pe.creado_en`,
+        [turno.id]
+      ),
+    ] as const)
     asignaciones = a.map((r) => ({ id: r.id, usuarioId: r.usuario_id, nombre: r.nombre, puestoId: r.puesto_id, puesto: r.puesto }))
-    const { rows: pr } = await client.query(`select id, texto, orden from turnos_equipo_prioridades where turno_id = $1 order by orden, creado_en`, [turno.id])
     prioridades = pr.map((r) => ({ id: r.id, texto: r.texto, orden: Number(r.orden) }))
-    const { rows: pe } = await client.query(
-      `select pe.id, pe.texto, pe.responsable_id, coalesce(r.nombre, r.usuario) as responsable, pe.hecho_en,
-              coalesce(h.nombre, h.usuario) as hecho_por, pe.turno_origen_id <> pe.turno_id as de_antes
-         from turnos_equipo_pendientes pe
-         left join usuarios_dashboard r on r.id = pe.responsable_id
-         left join usuarios_dashboard h on h.id = pe.hecho_por
-        where pe.turno_id = $1
-        order by (pe.hecho_en is not null), pe.creado_en`,
-      [turno.id]
-    )
     pendientes = pe.map((r) => ({
       id: r.id,
       texto: r.texto,
@@ -376,19 +389,13 @@ export async function cargarHoy(
     }))
   }
 
-  const { rows: misPend } = await client.query(
-    `select id, texto from turnos_equipo_pendientes where sede_id = $1 and responsable_id = $2 and hecho_en is null order by creado_en`,
-    [input.sedeId, input.usuarioId]
-  )
-  const plan = await cargarPlanDelDia(client, tenantId, input.fecha, input.sedeId)
-
   return {
     fecha: input.fecha,
     sede: sede[0],
     turno,
     turnosDelDia,
     porRecibir,
-    puestos: await listarPuestos(client, true),
+    puestos,
     equipo,
     asignaciones,
     prioridades,

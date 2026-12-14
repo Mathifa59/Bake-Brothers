@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, ClipboardCheck, Download, Flag, Printer, Repeat2, Sun, Truck, UserRound, Users, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ClipboardCheck, Download, Flag, Loader2, Printer, Repeat2, Sun, Truck, UserRound, Users, X } from 'lucide-react'
 import { NOMBRE_DESTINO } from '@bakebrothers/domain'
 import { useAuth } from '../context/AuthContext'
 import { useDatosVivos } from '../lib/datos'
@@ -673,6 +673,18 @@ export default function Hoy() {
         )}
       </Portada>
 
+      {/* Mientras se guarda una acción (y se recarga la pantalla) se avisa abajo, para que nadie toque dos veces. */}
+      {accion.enviando && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-4 z-40 mx-auto flex max-w-xs items-center justify-center gap-2 rounded-full bg-tinta px-4 py-2.5 text-sm font-semibold text-white shadow-lg"
+          style={{ bottom: 'calc(var(--nav-inferior, 0px) + 1rem)' }}
+        >
+          <Loader2 size={16} className="animate-spin" />
+          Guardando…
+        </div>
+      )}
       {/* Fijo abajo: el error de una acción se ve aunque el bloque donde se tocó esté lejos del principio de la página. */}
       {accion.error && (
         <div

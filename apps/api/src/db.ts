@@ -3,10 +3,35 @@ import { env } from './env.js'
 
 export const pool = new pg.Pool({
   connectionString: env.DATABASE_URL,
-  max: 10,
+  max: 15,
+  // La API y la base están lejos (cada viaje cuesta ~300 ms). Abrir una conexión nueva con TLS cuesta varios viajes, así
+  // que las conexiones se mantienen abiertas 5 minutos en vez de los 10 s por defecto de pg.
+  idleTimeoutMillis: 300_000,
   // Supabase exige TLS; en local (localhost) no hace falta.
   ssl: env.DATABASE_URL.includes('localhost') ? undefined : { rejectUnauthorized: false },
 })
+
+/**
+ * Algo que puede hacer consultas: una conexión dentro de una transacción o el pool. Las pantallas de solo lectura
+ * («Hoy», el plan del día) reciben el pool para que `Promise.all` reparta sus consultas en varias conexiones a la vez;
+ * con una conexión de transacción las mismas consultas se hacen una tras otra (pg las encola) y el resultado es igual.
+ */
+export type Consultor = Pick<pg.Pool, 'query'> | Pick<pg.PoolClient, 'query'>
+
+/**
+ * Corre las consultas a la vez si `consultor` es el pool (cada una toma su propia conexión) y una tras otra si es una
+ * conexión de transacción: pg no admite dos consultas a la vez en la misma conexión (está deprecado y se quita en
+ * pg@9). Se pasan funciones, no promesas, para que nada empiece antes de decidir cómo correrlas.
+ */
+export async function consultasALaVez<T extends readonly (() => Promise<unknown>)[]>(
+  consultor: Consultor,
+  tareas: T
+): Promise<{ -readonly [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  if (consultor instanceof pg.Pool) return (await Promise.all(tareas.map((t) => t()))) as never
+  const out: unknown[] = []
+  for (const t of tareas) out.push(await t())
+  return out as never
+}
 
 /**
  * Ejecuta `fn` dentro de una transacción. Bake Brothers es el único negocio
