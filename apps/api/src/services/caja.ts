@@ -181,7 +181,7 @@ export async function abrirCaja(
 ): Promise<ResultadoCaja<{ turno: ResumenTurno }>> {
   if (!(input.efectivoInicial >= 0)) return { ok: false, error: 'EFECTIVO_INVALIDO' }
   if (await turnoAbiertoDe(client, input.sedeId)) return { ok: false, error: 'CAJA_YA_ABIERTA' }
-  const { rows: u } = await client.query(`select 1 from auth.users where id::text = $1::text`, [input.usuarioId])
+  const { rows: u } = await client.query(`select 1 from usuarios_dashboard where id::text = $1::text`, [input.usuarioId])
   if (!u[0]) return { ok: false, error: 'CUENTA_NO_ENCONTRADA' }
   try {
     const { rows } = await client.query<{ id: string }>(
@@ -207,7 +207,7 @@ export async function registrarMovimientoCaja(
   if (input.motivo.trim().length < 3) return { ok: false, error: 'MOTIVO_REQUERIDO' }
   await client.query(
     `insert into caja_movimientos (tenant_id, caja_turno_id, tipo, monto, motivo, creado_por)
-     values ($1, $2, $3, $4, $5, (select id from auth.users where id::text = $6::text))`,
+     values ($1, $2, $3, $4, $5, (select id from usuarios_dashboard where id::text = $6::text))`,
     [tenantId, turnoId, input.tipo, input.monto, input.motivo.trim(), input.usuarioId]
   )
   return { ok: true, turno: (await cargarResumen(client, turnoId))! }
@@ -256,7 +256,7 @@ export async function cerrarCaja(
 
   await client.query(
     `update caja_turnos
-        set cerrado_en = now(), cerrado_por = (select id from auth.users where id::text = $2::text), arqueo = $3::jsonb,
+        set cerrado_en = now(), cerrado_por = (select id from usuarios_dashboard where id::text = $2::text), arqueo = $3::jsonb,
             nota_cierre = $4, entregado_a = $5, resumen = $6::jsonb
       where id = $1`,
     [

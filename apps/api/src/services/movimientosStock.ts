@@ -46,7 +46,7 @@ export async function registrarMovimientoStock(db: pg.PoolClient, m: MovimientoS
   const { rows } = await db.query<{ id: string; saldo_despues: number | null; faltante: number }>(
     `insert into stock_movimientos (tenant_id, sede_id, product_id, product_size_id, tipo, cantidad, motivo, order_id,
                                     referencia_tipo, referencia_id, destino, caja_turno_id, creado_por)
-     select p.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (select id from auth.users where id::text = $12::text)
+     select p.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (select id from usuarios_dashboard where id::text = $12::text)
        from products p where p.id = $2
      returning id, saldo_despues, faltante`,
     [

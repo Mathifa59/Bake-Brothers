@@ -61,7 +61,7 @@ export async function cobrarPedido(client: pg.PoolClient, tenantId: string, inpu
   const turnoId = await turnoAbiertoDe(client, o.sede_id)
   if (!turnoId && input.exigeCajaAbierta) return { ok: false, status: 409, error: 'CAJA_CERRADA' }
   await client.query(`insert into cobros (tenant_id, order_id, medio, monto, creado_por, caja_turno_id)
-       values ($1, $2, $3, $4, (select id from auth.users where id::text = $5::text), $6)`, [
+       values ($1, $2, $3, $4, (select id from usuarios_dashboard where id::text = $5::text), $6)`, [
     tenantId,
     o.id,
     input.medio,
