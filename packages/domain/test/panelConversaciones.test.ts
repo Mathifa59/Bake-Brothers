@@ -29,8 +29,8 @@ describe('permisos del panel: el empleado transitorio ve solo Pedidos, Órdenes,
     expect(puedeVerRuta(undefined, 'pedidos')).toBe(false)
   })
   it('pantalla inicial y nombre del rol', () => {
-    expect(rutaInicial(admin)).toBe('/resumen')
-    expect(rutaInicial(empleado)).toBe('/pedidos')
+    expect(rutaInicial(admin)).toBe('/hoy')
+    expect(rutaInicial(empleado)).toBe('/hoy')
     expect(nombreDeRol('operador')).toBe('Empleado')
     expect(nombreDeRol('admin')).toBe('Administración')
   })

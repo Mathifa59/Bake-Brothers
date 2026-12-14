@@ -33,8 +33,8 @@ export const NOMBRE_DE_PERFIL: Record<Perfil, string> = {
 
 export const esPerfil = (valor: unknown): valor is Perfil => typeof valor === 'string' && (PERFILES as readonly string[]).includes(valor)
 
-/** Rutas (sin «/») que abre cada perfil. Administración abre todas (ver `puedeVerRuta`). Ajustes y Avisos son de todos. */
-export const RUTAS_COMUNES = ['ajustes', 'avisos'] as const
+/** Rutas (sin «/») que abre cada perfil. Administración abre todas (ver `puedeVerRuta`). Hoy, Ajustes y Avisos son de todos. */
+export const RUTAS_COMUNES = ['hoy', 'ajustes', 'avisos'] as const
 export const RUTAS_POR_PERFIL: Record<Exclude<Perfil, 'administracion'>, readonly string[]> = {
   // Caja vende en su local (Nuevo pedido = la pantalla de venta tipo caja; la API la deja en su local) y lleva la caja
   // de su turno (abrir, ingresos/egresos, arqueo y cierre).
@@ -80,8 +80,17 @@ export function puedeVerRuta(perfiles: readonly Perfil[] | null | undefined, rut
   return perfiles.some((p) => p !== 'administracion' && RUTAS_POR_PERFIL[p].includes(r))
 }
 
-/** Pantalla a la que se entra al iniciar sesión (o cuando se pide una que el perfil no tiene). */
+/**
+ * Pantalla a la que se entra al iniciar sesión (o cuando se pide una que el perfil no tiene). Desde la Fase 2 es «Hoy»
+ * para todos: el turno, lo que le toca a cada persona y qué sale hoy. `rutaDeTrabajo` es la pantalla propia del perfil.
+ */
 export function rutaInicial(perfiles: readonly Perfil[] | null | undefined): string {
+  if (!perfiles || perfiles.length === 0) return '/avisos'
+  return '/hoy'
+}
+
+/** La pantalla de trabajo de cada perfil (antes, la de inicio). */
+export function rutaDeTrabajo(perfiles: readonly Perfil[] | null | undefined): string {
   if (esAdministracion(perfiles)) return '/resumen'
   const orden: [Perfil, string][] = [
     ['venta_digital', '/conversaciones'],

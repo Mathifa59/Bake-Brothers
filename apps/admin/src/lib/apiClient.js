@@ -373,3 +373,25 @@ export const cerrarCaja = (cuerpo) => llamar('/api/dashboard/caja/cerrar', { met
 export const historialDeCaja = (desde, hasta, sedeId) =>
   llamar(`/api/dashboard/caja/turnos?desde=${desde}&hasta=${hasta}${sedeId ? `&sedeId=${encodeURIComponent(sedeId)}` : ''}`)
 export const rutaCierreDeCaja = (turnoId) => `/api/dashboard/caja/turnos/${turnoId}/cierre.pdf`
+
+// ——— «Hoy»: turno del equipo y qué sale (Fase 2, D1) ———
+const consulta = (params) => {
+  const q = Object.entries(params).filter(([, v]) => v)
+  return q.length ? `?${q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}` : ''
+}
+const enviar = (path, body = {}) => llamar(path, { method: 'POST', body })
+/** Todo lo de la pantalla «Hoy» de un local y fecha (la API decide el local de una cuenta con local fijo). */
+export const datosDeHoy = (sedeId, fecha) => llamar(`/api/dashboard/hoy${consulta({ sedeId, fecha })}`)
+export const iniciarTurnoEquipo = (sedeId, recibir = false) => enviar('/api/dashboard/hoy/iniciar', { ...(sedeId ? { sedeId } : {}), recibir })
+export const recibirTurnoEquipo = (sedeId) => enviar('/api/dashboard/hoy/recibir', sedeId ? { sedeId } : {})
+export const cerrarTurnoEquipo = (sedeId, nota) => enviar('/api/dashboard/hoy/cerrar', { ...(sedeId ? { sedeId } : {}), nota })
+export const asignarPuestoTurno = (sedeId, usuarioId, puestoId) => enviar('/api/dashboard/hoy/puestos', { ...(sedeId ? { sedeId } : {}), usuarioId, puestoId })
+export const quitarPuestoTurno = (id) => enviar(`/api/dashboard/hoy/puestos/${id}/quitar`)
+export const agregarPrioridadTurno = (sedeId, texto) => enviar('/api/dashboard/hoy/prioridades', { ...(sedeId ? { sedeId } : {}), texto })
+export const cambiarPrioridadTurno = (id, cambio) => enviar(`/api/dashboard/hoy/prioridades/${id}`, cambio)
+export const agregarPendienteTurno = (sedeId, texto, responsableId) =>
+  enviar('/api/dashboard/hoy/pendientes', { ...(sedeId ? { sedeId } : {}), texto, responsableId: responsableId || null })
+export const cambiarPendienteTurno = (id, cambio) => enviar(`/api/dashboard/hoy/pendientes/${id}`, cambio)
+export const listaDePuestos = () => llamar('/api/dashboard/puestos')
+export const guardarPuestoTurno = (puesto) => enviar('/api/dashboard/puestos', puesto)
+export const rutaQueSaleHoy = (sedeId, fecha, formato = 'ticket') => `/api/dashboard/hoy/que-sale.pdf${consulta({ sedeId, fecha, formato })}`

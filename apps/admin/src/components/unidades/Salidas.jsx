@@ -86,6 +86,7 @@ export default function Salidas({ unidades, sedes, skus, esAdmin }) {
                 <p className="text-[15px] font-bold">
                   {diaLegible(s.fecha)}
                   {s.fecha === mananaLima() ? ' · mañana' : s.fecha === hoyLima() ? ' · hoy' : ''}
+                  {s.horaSalida ? ` · ${s.horaSalida}` : ''}
                 </p>
                 <Pill tono={ESTADOS[s.estado].tono}>{ESTADOS[s.estado].texto}</Pill>
               </div>

@@ -12,6 +12,7 @@
  *   · Un producto sin precio interno NO se valora como 0 en silencio: sale contado como «línea sin precio».
  */
 import type pg from 'pg'
+import { liberarReservaSalida } from './reservas.js'
 import { registrarMovimientoStock } from './movimientosStock.js'
 import { pool } from '../db.js'
 
@@ -235,6 +236,8 @@ export interface Salida {
   sedeId: string
   sede: string | null
   fecha: string
+  /** Hora a la que sale («7:30 am», 0070); null = sin hora. */
+  horaSalida: string | null
   estado: 'planificada' | 'salio' | 'anulada'
   nota: string | null
   creadoPor: string | null
@@ -294,6 +297,7 @@ export async function listarSalidas(f: { desde?: string; hasta?: string; unidadI
       sedeId: s.sede_id,
       sede: s.sede,
       fecha: fechaISO(s.fecha),
+      horaSalida: s.hora_salida ?? null,
       estado: s.estado,
       nota: s.nota,
       creadoPor: s.creado_por_nombre ?? null,
@@ -340,6 +344,7 @@ export interface DatosNuevaSalida {
   unidadId: string
   sedeId: string
   fecha: string
+  horaSalida?: string | null
   nota?: string | null
   items: ItemEntrada[]
   /** true = registrar directamente lo que salió (sin planificar antes). */
@@ -355,8 +360,8 @@ export async function crearSalida(actorId: string, d: DatosNuevaSalida): Promise
     await validarSede(db, d.sedeId)
     const items = await resolverItems(db, d.items)
     const { rows } = await db.query(
-      `insert into salidas_unidad (unidad_id, sede_id, fecha, nota, creado_por) values ($1, $2, $3, $4, $5) returning id`,
-      [d.unidadId, d.sedeId, d.fecha, d.nota?.trim() || null, actorId]
+      `insert into salidas_unidad (unidad_id, sede_id, fecha, hora_salida, nota, creado_por) values ($1, $2, $3, $4, $5, $6) returning id`,
+      [d.unidadId, d.sedeId, d.fecha, d.horaSalida?.trim() || null, d.nota?.trim() || null, actorId]
     )
     const id = rows[0].id as string
     for (const it of items) {
@@ -373,15 +378,19 @@ export async function crearSalida(actorId: string, d: DatosNuevaSalida): Promise
 export async function editarSalida(
   actorId: string,
   id: string,
-  d: { fecha?: string; sedeId?: string; nota?: string | null; items?: ItemEntrada[] }
+  d: { fecha?: string; sedeId?: string; horaSalida?: string | null; nota?: string | null; items?: ItemEntrada[] }
 ): Promise<void> {
   return conActor(actorId, async (db) => {
     const s = await leerSalida(db, id)
     if (s.estado !== 'planificada') throw new ErrorUnidades(409, 'SOLO_PLANIFICADAS', 'Solo se edita una salida planificada. Una que ya salió no se cambia (anota lo que volvió).')
     if (d.sedeId) await validarSede(db, d.sedeId)
+    // Cambia el día, el local o lo que lleva: lo apartado deja de valer (se vuelve a reservar al marcar lo producido).
+    if (d.items || (d.fecha && d.fecha !== fechaISO(s.fecha)) || (d.sedeId && d.sedeId !== s.sede_id))
+      await liberarReservaSalida(db, id, 'se editó la salida a calle', actorId)
     await db.query(
-      `update salidas_unidad set fecha = coalesce($2, fecha), sede_id = coalesce($3, sede_id), nota = case when $4::boolean then $5 else nota end where id = $1`,
-      [id, d.fecha ?? null, d.sedeId ?? null, d.nota !== undefined, d.nota?.trim() || null]
+      `update salidas_unidad set fecha = coalesce($2, fecha), sede_id = coalesce($3, sede_id), nota = case when $4::boolean then $5 else nota end,
+              hora_salida = case when $6::boolean then $7 else hora_salida end where id = $1`,
+      [id, d.fecha ?? null, d.sedeId ?? null, d.nota !== undefined, d.nota?.trim() || null, d.horaSalida !== undefined, d.horaSalida?.trim() || null]
     )
     if (d.items) {
       const items = await resolverItems(db, d.items)
@@ -398,6 +407,8 @@ export async function editarSalida(
 /** Pasa la salida a `salio`: descuenta stock donde hay conteo y congela el precio interno. Las cantidades que salieron ya están en las líneas. */
 async function aplicarSalio(db: pg.PoolClient, actorId: string, id: string, unidad: Unidad): Promise<string[]> {
   const s = await leerSalida(db, id, false)
+  // Lo apartado para esta salida se suelta antes de descontar lo que sale (si no, se contaría dos veces).
+  await liberarReservaSalida(db, id, 'la salida a calle salió', actorId)
   const { rows: items } = await db.query(`select * from salidas_unidad_items where salida_id = $1 order by nombre_producto`, [id])
   const avisos: string[] = []
   for (const i of items) {
@@ -482,6 +493,7 @@ export async function anularSalida(actorId: string, id: string): Promise<void> {
     const s = await leerSalida(db, id)
     if (s.estado === 'anulada') return
     if (s.estado === 'salio') throw new ErrorUnidades(409, 'YA_SALIO', 'Una salida que ya salió no se anula: anota lo que volvió.')
+    await liberarReservaSalida(db, id, 'se anuló la salida a calle', actorId)
     await db.query(`update salidas_unidad set estado = 'anulada', anulado_por = $2, anulado_en = now() where id = $1`, [id, actorId])
   })
 }

@@ -355,6 +355,19 @@ export default function PlanDelDia() {
 
       {plan && (
         <div className="mt-3 space-y-3">
+          {/* Fase 2: lo comprometido (mayoristas, encargos y ruta) supera lo producido. Mismo aviso que en «Hoy». */}
+          {plan.faltantes?.length > 0 && (
+            <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-3">
+              <p className="text-[10.5px] font-bold uppercase tracking-wide text-red-700">No alcanza lo producido</p>
+              <ul className="mt-1 space-y-0.5">
+                {plan.faltantes.map((f) => (
+                  <li key={f.clave} className="text-sm font-semibold text-red-800">
+                    {f.texto}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {(plan.pagoPendiente > 0 || plan.sinAsignar > 0 || plan.combosSinDetalle > 0) && (
             <Tarjeta className="space-y-1 p-3 text-sm">
               {plan.pagoPendiente > 0 && (

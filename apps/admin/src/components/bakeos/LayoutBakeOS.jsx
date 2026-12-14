@@ -33,12 +33,13 @@ export function nombreDePantalla(pathname) {
  * pantalla que el perfil no ve, se salta.
  */
 const ACCESOS_POR_PERFIL = {
-  administracion: ['/resumen', '/pedidos', '/conversaciones', '/ordenes'],
-  caja: ['/caja', '/nuevo-pedido', '/pedidos', '/stock'],
-  venta_digital: ['/conversaciones', '/pedidos', '/clientes', '/ordenes'],
-  ordenes: ['/ordenes', '/pedidos', '/clientes', '/stock'],
-  produccion: ['/produccion', '/ordenes', '/stock'],
-  empleado_temporal: ['/pedidos', '/conversaciones', '/ordenes', '/stock'],
+  // «Hoy» va primero para todos (Fase 2): es la pantalla de entrada.
+  administracion: ['/hoy', '/resumen', '/pedidos', '/conversaciones'],
+  caja: ['/hoy', '/caja', '/nuevo-pedido', '/pedidos'],
+  venta_digital: ['/hoy', '/conversaciones', '/pedidos', '/clientes'],
+  ordenes: ['/hoy', '/ordenes', '/pedidos', '/clientes'],
+  produccion: ['/hoy', '/produccion', '/ordenes', '/stock'],
+  empleado_temporal: ['/hoy', '/pedidos', '/conversaciones', '/ordenes'],
 }
 const ORDEN_PERFILES = ['administracion', 'caja', 'venta_digital', 'ordenes', 'produccion', 'empleado_temporal']
 

@@ -1,3 +1,4 @@
+import SelectorHora from '../components/ordenes/SelectorHora'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
@@ -28,6 +29,7 @@ function armarSkus(productos) {
 function FilaPlan({ sku, fila, onGuardar }) {
   const [cantidad, setCantidad] = useState(fila ? String(fila.cantidad) : '')
   const [domingo, setDomingo] = useState(fila?.cantidad_domingo !== null && fila?.cantidad_domingo !== undefined ? String(fila.cantidad_domingo) : '')
+  const [hora, setHora] = useState(fila?.hora_salida ?? '')
   const cambiado = cantidad !== (fila ? String(fila.cantidad) : '') || domingo !== (fila?.cantidad_domingo !== null && fila?.cantidad_domingo !== undefined ? String(fila.cantidad_domingo) : '')
   return (
     <li className="rounded-2xl border border-borde bg-hueso p-3.5">
@@ -41,7 +43,7 @@ function FilaPlan({ sku, fila, onGuardar }) {
             min="0"
             value={cantidad}
             onChange={(e) => setCantidad(e.target.value)}
-            onBlur={() => cambiado && onGuardar(sku, fila, cantidad, domingo)}
+            onBlur={() => cambiado && onGuardar(sku, fila, cantidad, domingo, hora)}
             placeholder="Sin plan"
             className="mt-1 h-11 w-full rounded-xl border border-borde bg-hueso px-3 text-base font-bold text-tinta outline-none focus:border-acento"
           />
@@ -54,13 +56,26 @@ function FilaPlan({ sku, fila, onGuardar }) {
             min="0"
             value={domingo}
             onChange={(e) => setDomingo(e.target.value)}
-            onBlur={() => cambiado && onGuardar(sku, fila, cantidad, domingo)}
+            onBlur={() => cambiado && onGuardar(sku, fila, cantidad, domingo, hora)}
             placeholder="Igual"
             disabled={cantidad === ''}
             className="mt-1 h-11 w-full rounded-xl border border-borde bg-hueso px-3 text-base font-bold text-tinta outline-none focus:border-acento disabled:opacity-40"
           />
         </label>
       </div>
+      {/* Fase 2: hora a la que la vitrina tiene que estar lista (sale en «Qué sale hoy»). Se guarda al elegirla. */}
+      <label className="mt-2 block text-xs font-semibold text-gris">
+        Lista para las
+        <SelectorHora
+          value={hora}
+          vacio="Sin hora"
+          onChange={(h) => {
+            setHora(h)
+            if (cantidad !== '') onGuardar(sku, fila, cantidad, domingo, h)
+          }}
+          className="mt-1 h-11 text-sm"
+        />
+      </label>
     </li>
   )
 }
@@ -94,7 +109,7 @@ export default function PlanVitrina() {
     if (!sede) return
     supabase
       .from('plan_vitrina')
-      .select('id, product_id, product_size_id, cantidad, cantidad_domingo, actualizado_en')
+      .select('id, product_id, product_size_id, cantidad, cantidad_domingo, hora_salida, actualizado_en')
       .eq('sede_id', sede)
       .then(({ data, error: err }) => {
         if (err) return setError(err.message)
@@ -105,7 +120,7 @@ export default function PlanVitrina() {
 
   const skus = useMemo(() => (productos ? armarSkus(productos) : []), [productos])
 
-  const guardar = async (sku, fila, cantidadTxt, domingoTxt) => {
+  const guardar = async (sku, fila, cantidadTxt, domingoTxt, horaTxt = fila?.hora_salida ?? '') => {
     setError(null)
     setGuardado(null)
     const cantidad = cantidadTxt === '' ? null : Number(cantidadTxt)
@@ -118,11 +133,11 @@ export default function PlanVitrina() {
       // Sin cantidad = sin plan para ese producto.
       resultado = fila ? await supabase.from('plan_vitrina').delete().eq('id', fila.id) : { error: null }
     } else if (fila) {
-      resultado = await supabase.from('plan_vitrina').update({ cantidad, cantidad_domingo: domingo, actualizado_en: new Date().toISOString() }).eq('id', fila.id)
+      resultado = await supabase.from('plan_vitrina').update({ cantidad, cantidad_domingo: domingo, hora_salida: horaTxt || null, actualizado_en: new Date().toISOString() }).eq('id', fila.id)
     } else {
       resultado = await supabase
         .from('plan_vitrina')
-        .insert({ sede_id: sedeId, product_id: sku.productId, product_size_id: sku.productSizeId, cantidad, cantidad_domingo: domingo })
+        .insert({ sede_id: sedeId, product_id: sku.productId, product_size_id: sku.productSizeId, cantidad, cantidad_domingo: domingo, hora_salida: horaTxt || null })
     }
     if (resultado.error) return setError(`No se pudo guardar el plan: ${resultado.error.message}`)
     setGuardado(sku.nombre)

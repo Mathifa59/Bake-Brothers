@@ -161,6 +161,7 @@ export {
   tienePerfil,
   puedeVerRuta,
   rutaInicial,
+  rutaDeTrabajo,
   veTodosLosLocales,
   veClientesCompleto,
   nombreDePerfiles,
@@ -363,3 +364,17 @@ export {
   type NivelUso,
   type UsoContraLimite,
 } from './almacenamiento.js'
+
+export {
+  armarQueSaleHoy,
+  calcularFaltantes,
+  cantidadVitrinaDelDia,
+  compararPorHora,
+  destinoDeCanal,
+  NOMBRE_DESTINO,
+  type DestinoSalida,
+  type FilaQueSale,
+  type StockDestino,
+  type Faltante,
+  type VitrinaConHora,
+} from './queSaleHoy.js'

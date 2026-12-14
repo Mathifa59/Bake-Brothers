@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import LayoutBakeOS from './components/bakeos/LayoutBakeOS'
 import Login from './pages/Login'
 import DefinirContrasena from './pages/DefinirContrasena'
+import Hoy from './pages/Hoy'
 import Resumen from './pages/Resumen'
 import Pedidos from './pages/Pedidos'
 import NuevoPedido from './pages/NuevoPedido'
@@ -74,6 +75,7 @@ function Contenido() {
     <HashRouter>
         <Routes>
           <Route path="/login" element={<RutaLogin />} />
+          <Route path="/hoy" element={protegida(<Hoy />)} />
           <Route path="/resumen" element={protegida(<Resumen />)} />
           {/* «Control Tower» se fundió en el Resumen y «Mifact» pasó a una pestaña de Catálogo: los enlaces viejos siguen sirviendo. */}
           <Route path="/control-tower" element={<Navigate to="/resumen" replace />} />

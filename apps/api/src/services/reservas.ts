@@ -24,16 +24,23 @@ export interface Sku {
 }
 
 interface EncargoPendiente {
-  orderId: string
+  /** El pedido (encargo u orden de mayorista); null = una salida a calle. */
+  orderId: string | null
+  /** La salida a calle (Fase 2): se reserva igual que un encargo, con destino «ruta». */
+  salidaId: string | null
   numero: string
   hora: string | null
   falta: number
+  destino: 'mayorista' | 'ruta' | null
 }
 
-/** Encargos del día y local que llevan este producto, con lo que todavía les falta reservar. */
+/**
+ * Lo comprometido del día y local para este producto, con lo que todavía le falta reservar: los pedidos (encargos y
+ * órdenes de mayoristas) y, desde la Fase 2, las salidas a calle planificadas.
+ */
 async function encargosPendientes(client: pg.PoolClient, fechaISO: string, sku: Sku): Promise<EncargoPendiente[]> {
-  const { rows } = await client.query<{ order_id: string; numero: string; hora: string | null; pide: number; reservado: number }>(
-    `select o.id as order_id, o.numero, o.horario_entrega as hora, l.cantidad::int as pide,
+  const { rows } = await client.query<{ order_id: string; numero: string; hora: string | null; canal: string; pide: number; reservado: number }>(
+    `select o.id as order_id, o.numero, o.horario_entrega as hora, o.canal, l.cantidad::int as pide,
             coalesce((select sum(m.cantidad) from stock_movimientos m
                        where m.order_id = o.id and m.tipo in ('reserva','liberacion')
                          and m.product_id = l.product_id and m.product_size_id is not distinct from l.product_size_id), 0)::int as reservado
@@ -43,10 +50,67 @@ async function encargosPendientes(client: pg.PoolClient, fechaISO: string, sku: 
         and l.product_id = $4 and l.product_size_id is not distinct from $5`,
     [fechaISO, sku.sedeId, ESTADOS_RESERVABLES, sku.productId, sku.sizeId]
   )
-  return rows
-    .map((r) => ({ orderId: r.order_id, numero: r.numero, hora: r.hora, falta: r.pide - r.reservado }))
+  const { rows: calle } = await client.query<{ salida_id: string; hora: string | null; pide: number; reservado: number }>(
+    `select s.id as salida_id, s.hora_salida as hora, si.cantidad::int as pide,
+            coalesce((select sum(m.cantidad) from stock_movimientos m
+                       where m.referencia_tipo = 'salida_unidad' and m.referencia_id = s.id and m.tipo in ('reserva','liberacion')
+                         and m.product_id = si.product_id and m.product_size_id is not distinct from si.product_size_id), 0)::int as reservado
+       from salidas_unidad s
+       join salidas_unidad_items si on si.salida_id = s.id
+      where s.fecha = $1 and s.sede_id = $2 and s.estado = 'planificada'
+        and si.product_id = $3 and si.product_size_id is not distinct from $4`,
+    [fechaISO, sku.sedeId, sku.productId, sku.sizeId]
+  )
+  const todos: EncargoPendiente[] = [
+    ...rows.map((r) => ({
+      orderId: r.order_id,
+      salidaId: null,
+      numero: r.numero,
+      hora: r.hora,
+      falta: r.pide - r.reservado,
+      destino: r.canal === 'mayorista' ? ('mayorista' as const) : null,
+    })),
+    ...calle.map((r) => ({
+      orderId: null,
+      salidaId: r.salida_id,
+      numero: `Calle · ${r.salida_id.slice(0, 8)}`,
+      hora: r.hora,
+      falta: r.pide - r.reservado,
+      destino: 'ruta' as const,
+    })),
+  ]
+  return todos
     .filter((r) => r.falta > 0)
     .sort((a, b) => (minutosDelDia(a.hora ?? '') ?? 9999) - (minutosDelDia(b.hora ?? '') ?? 9999) || a.numero.localeCompare(b.numero))
+}
+
+/**
+ * Libera todo lo apartado para una salida a calle (Fase 2): al confirmar que salió (lo que sale lo descuenta el traslado),
+ * al anularla o al editarla (se vuelve a reservar al marcar lo producido).
+ */
+export async function liberarReservaSalida(client: pg.PoolClient, salidaId: string, motivo: string, usuarioId: string | null): Promise<void> {
+  const { rows } = await client.query<{ sede_id: string; product_id: string; product_size_id: string | null; reservado: number }>(
+    `select sede_id, product_id, product_size_id, sum(cantidad)::int as reservado
+       from stock_movimientos
+      where referencia_tipo = 'salida_unidad' and referencia_id = $1 and tipo in ('reserva', 'liberacion')
+      group by sede_id, product_id, product_size_id
+     having sum(cantidad) > 0`,
+    [salidaId]
+  )
+  for (const r of rows) {
+    await registrarMovimientoStock(client, {
+      sedeId: r.sede_id,
+      productId: r.product_id,
+      productSizeId: r.product_size_id,
+      tipo: 'liberacion',
+      cantidad: -r.reservado,
+      destino: 'ruta',
+      referenciaTipo: 'salida_unidad',
+      referenciaId: salidaId,
+      motivo,
+      usuarioId,
+    })
+  }
 }
 
 /** Lo que se puede apartar o vender ahora: saldo − reservado (null = la fila no lleva conteo). */
@@ -80,7 +144,10 @@ export async function reservarEncargos(client: pg.PoolClient, fechaISO: string, 
         tipo: 'reserva',
         cantidad: n,
         orderId: e.orderId,
-        motivo: 'encargo del día',
+        referenciaTipo: e.salidaId ? 'salida_unidad' : null,
+        referenciaId: e.salidaId,
+        destino: e.destino,
+        motivo: e.salidaId ? 'salida a calle del día' : 'encargo del día',
         usuarioId,
       })
       disponible -= n
@@ -100,24 +167,32 @@ export interface EstadoReservaSku {
   reservadosDelDia: number
   /** Para vender ahora: saldo − todo lo reservado (de cualquier día). null = sin conteo. */
   paraVender: number | null
+  /** Lo apartado del día por destino (Fase 2). Los ajustes de «Ajustar» cuentan como encargo. */
+  porDestino: { mayorista: number; encargo: number; ruta: number }
 }
 
 /** Producidos · reservados · para vender, por producto del día en un local. */
 export async function estadoReservasDelDia(client: pg.PoolClient, fechaISO: string, sedeId: string): Promise<EstadoReservaSku[]> {
   const { rows } = await client.query(
     `with movs as (
-       select m.product_id, m.product_size_id, m.cantidad
+       select m.product_id, m.product_size_id, m.cantidad,
+              case when su.id is not null then 'ruta' when o.canal = 'mayorista' then 'mayorista' else 'encargo' end as destino
          from stock_movimientos m
          left join orders o on o.id = m.order_id
          left join produccion_dia pd on m.referencia_tipo = 'produccion' and pd.id = m.referencia_id
-        where m.sede_id = $2 and m.tipo in ('reserva', 'liberacion') and (o.fecha_entrega = $1 or pd.fecha = $1)),
+         left join salidas_unidad su on m.referencia_tipo = 'salida_unidad' and su.id = m.referencia_id
+        where m.sede_id = $2 and m.tipo in ('reserva', 'liberacion') and (o.fecha_entrega = $1 or pd.fecha = $1 or su.fecha = $1)),
      skus as (
        select product_id, product_size_id from produccion_dia where fecha = $1 and sede_id = $2
        union
        select product_id, product_size_id from movs)
      select k.product_id, k.product_size_id, s.cantidad, coalesce(s.reservado, 0) as reservado,
             coalesce((select sum(v.cantidad) from movs v
-                       where v.product_id = k.product_id and v.product_size_id is not distinct from k.product_size_id), 0)::int as del_dia
+                       where v.product_id = k.product_id and v.product_size_id is not distinct from k.product_size_id), 0)::int as del_dia,
+            coalesce((select jsonb_object_agg(x.destino, x.n) from (
+                        select v.destino, sum(v.cantidad)::int as n from movs v
+                         where v.product_id = k.product_id and v.product_size_id is not distinct from k.product_size_id
+                         group by v.destino) x), '{}'::jsonb) as por_destino
        from skus k
        left join stock s on s.sede_id = $2 and s.product_id = k.product_id and s.product_size_id is not distinct from k.product_size_id`,
     [fechaISO, sedeId]
@@ -128,6 +203,11 @@ export async function estadoReservasDelDia(client: pg.PoolClient, fechaISO: stri
     saldo: r.cantidad === null ? null : Number(r.cantidad),
     reservadosDelDia: Math.max(0, Number(r.del_dia)),
     paraVender: r.cantidad === null ? null : Math.max(0, Number(r.cantidad) - Number(r.reservado)),
+    porDestino: {
+      mayorista: Math.max(0, Number(r.por_destino?.mayorista ?? 0)),
+      encargo: Math.max(0, Number(r.por_destino?.encargo ?? 0)),
+      ruta: Math.max(0, Number(r.por_destino?.ruta ?? 0)),
+    },
   }))
 }
 

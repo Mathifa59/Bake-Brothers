@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
+import { minutosDelDia } from '@bakebrothers/domain'
 import { exigirPerfil, verificarJwtOperador } from '../auth/verificarJwtOperador.js'
 import { soloAdmin } from '../auth/soloAdmin.js'
 import {
@@ -28,16 +29,25 @@ const uuid = z.string().uuid()
 const idSchema = z.object({ id: uuid })
 const itemEntrada = z.object({ productId: uuid, productSizeId: uuid.nullish(), cantidad: z.number().int().min(1).max(5000) })
 
+// Hora de salida (0070): mismo formato que la hora de un pedido; tiene que entenderse («7:30 am», «16:00»).
+const horaSalida = z
+  .string()
+  .trim()
+  .max(20)
+  .refine((h) => minutosDelDia(h) !== null, 'Hora no válida')
+  .nullish()
+
 const nuevaSalidaSchema = z.object({
   unidadId: uuid,
   sedeId: uuid,
   fecha,
+  horaSalida,
   nota: z.string().trim().max(300).nullish(),
   items: z.array(itemEntrada).min(1).max(80),
   confirmar: z.boolean().optional(),
 })
 const editarSalidaSchema = z
-  .object({ fecha, sedeId: uuid, nota: z.string().trim().max(300).nullable(), items: z.array(itemEntrada).min(1).max(80) })
+  .object({ fecha, sedeId: uuid, horaSalida, nota: z.string().trim().max(300).nullable(), items: z.array(itemEntrada).min(1).max(80) })
   .partial()
   .strict()
 const salioSchema = z.object({

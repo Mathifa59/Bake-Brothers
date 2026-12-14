@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { iniciarTurnoEquipo, turnoEquipoAbierto } from './turnosEquipo.js'
 
 /**
  * Caja por local y turno (0064, Entrega C punto 8).
@@ -181,13 +182,18 @@ export async function abrirCaja(
 ): Promise<ResultadoCaja<{ turno: ResumenTurno }>> {
   if (!(input.efectivoInicial >= 0)) return { ok: false, error: 'EFECTIVO_INVALIDO' }
   if (await turnoAbiertoDe(client, input.sedeId)) return { ok: false, error: 'CAJA_YA_ABIERTA' }
-  const { rows: u } = await client.query(`select 1 from usuarios_dashboard where id::text = $1::text`, [input.usuarioId])
+  const { rows: u } = await client.query<{ es_encargado: boolean | null }>(`select es_encargado from usuarios_dashboard where id::text = $1::text`, [input.usuarioId])
   if (!u[0]) return { ok: false, error: 'CUENTA_NO_ENCONTRADA' }
   try {
     const { rows } = await client.query<{ id: string }>(
       `insert into caja_turnos (tenant_id, sede_id, responsable_id, efectivo_inicial) values ($1, $2, $3, $4) returning id`,
       [tenantId, input.sedeId, input.usuarioId, input.efectivoInicial]
     )
+    // Fase 2: un Encargado que abre la caja abre también el turno del equipo, si no hay uno (queda de líder). Cerrar la
+    // caja NO lo cierra: el turno del equipo se cierra con el relevo.
+    if (u[0].es_encargado && !(await turnoEquipoAbierto(client, input.sedeId))) {
+      await iniciarTurnoEquipo(client, tenantId, { sedeId: input.sedeId, liderId: input.usuarioId, cajaTurnoId: rows[0].id })
+    }
     return { ok: true, turno: (await cargarResumen(client, rows[0].id))! }
   } catch (err) {
     // Dos aperturas a la vez: la segunda choca con «una caja abierta por local».

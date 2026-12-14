@@ -22,6 +22,7 @@ import {
   ClipboardList,
   Store,
   Wallet,
+  Sun,
 } from 'lucide-react'
 
 /**
@@ -29,6 +30,8 @@ import {
  * `soloAdmin` las oculta a los operadores de sede.
  */
 export const SECCIONES_ACTIVAS = [
+  // Fase 2: la primera pantalla de todos (turno del equipo, lo que le toca a cada persona y qué sale hoy).
+  { ruta: '/hoy', etiqueta: 'Hoy', icono: Sun },
   // El contador rojo son las alertas activas (antes vivían en «Control Tower»; ahora son la tarjeta de arriba del Resumen).
   { ruta: '/resumen', etiqueta: 'Resumen', icono: LayoutGrid, conAlertas: true },
   { ruta: '/caja', etiqueta: 'Caja', icono: Wallet },

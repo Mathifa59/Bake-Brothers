@@ -6,6 +6,7 @@ import {
   perfilesEfectivos,
   puedeVerRuta,
   rutaInicial,
+  rutaDeTrabajo,
   tienePerfil,
   veClientesCompleto,
   veTodosLosLocales,
@@ -64,12 +65,15 @@ describe('perfiles del panel', () => {
   })
 
   it('pantalla de inicio por perfil', () => {
-    expect(rutaInicial(['administracion'])).toBe('/resumen')
-    expect(rutaInicial(['caja'])).toBe('/caja')
-    expect(rutaInicial(['venta_digital', 'ordenes'])).toBe('/conversaciones')
-    expect(rutaInicial(['ordenes'])).toBe('/ordenes')
-    expect(rutaInicial(['produccion'])).toBe('/produccion')
+    // Desde la Fase 2 todos entran a «Hoy»; la pantalla propia del perfil queda en rutaDeTrabajo.
+    for (const p of [['administracion'], ['caja'], ['venta_digital', 'ordenes'], ['produccion']] as const) expect(rutaInicial([...p])).toBe('/hoy')
     expect(rutaInicial([])).toBe('/avisos')
+    expect(rutaDeTrabajo(['administracion'])).toBe('/resumen')
+    expect(rutaDeTrabajo(['caja'])).toBe('/caja')
+    expect(rutaDeTrabajo(['venta_digital', 'ordenes'])).toBe('/conversaciones')
+    expect(rutaDeTrabajo(['ordenes'])).toBe('/ordenes')
+    expect(rutaDeTrabajo(['produccion'])).toBe('/produccion')
+    for (const p of ['caja', 'produccion', 'ordenes', 'venta_digital', 'empleado_temporal'] as const) expect(puedeVerRuta([p], 'hoy')).toBe(true)
   })
 
   it('sin perfiles guardados se derivan del rol', () => {

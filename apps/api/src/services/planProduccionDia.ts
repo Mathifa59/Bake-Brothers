@@ -18,6 +18,12 @@ import {
   type LineaDemanda,
   type LineaPlan,
   type LineaVitrina,
+  type VitrinaConHora,
+  type FilaQueSale,
+  type StockDestino,
+  type Faltante,
+  armarQueSaleHoy,
+  calcularFaltantes,
   type ModoProduccion,
   type ProducidoDia,
 } from '@bakebrothers/domain'
@@ -46,7 +52,18 @@ export interface PlanDelDia {
   /** Combos que permiten cambios, vendidos sin detalle de qué eligió el cliente: no se pueden expandir. */
   combosSinDetalle: number
   /** Con un local: por producto ya producido, lo apartado para los encargos del día y lo que queda para vender. */
-  reservas: { productId: string; tamano: string | null; saldo: number | null; reservados: number; paraVender: number | null }[]
+  reservas: {
+    productId: string
+    tamano: string | null
+    saldo: number | null
+    reservados: number
+    paraVender: number | null
+    porDestino: { mayorista: number; encargo: number; ruta: number }
+  }[]
+  /** «Qué sale hoy» (Fase 2): cada salida con su destino y hora, y el stock del día por destino. */
+  queSale: { filas: FilaQueSale[]; stock: StockDestino[] }
+  /** «Faltan N de X para las HH:MM»: lo comprometido supera lo producido. */
+  faltantes: Faltante[]
 }
 
 interface FilaDemanda {
@@ -134,7 +151,7 @@ export async function cargarPlanDelDia(
   // Salidas a calle: lo planificado (o, ya confirmada, lo que salió de verdad) para ese día entra a la producción como
   // demanda por pedido, igual que una orden. Las órdenes de mayoristas ya entran arriba (son pedidos).
   const { rows: calle } = await client.query(
-    `select s.id as salida, un.nombre as unidad, si.product_id, si.nombre_producto, si.tamano,
+    `select s.id as salida, s.hora_salida as hora, un.nombre as unidad, si.product_id, si.nombre_producto, si.tamano,
             case when s.estado = 'salio' then coalesce(si.cantidad_salio, 0) else si.cantidad end as cantidad,
             p.area_produccion as area, p.modo_produccion as modo, (c.nombre = 'Empanadas') as es_empanada
        from salidas_unidad s
@@ -154,7 +171,7 @@ export async function cargarPlanDelDia(
       nombre: r.nombre_producto,
       tamano: r.tamano,
       cantidad,
-      hora: null,
+      hora: r.hora ?? null,
       canal: 'calle',
       pedido: `Calle · ${String(r.salida).slice(0, 8)}`,
       cliente: r.unidad,
@@ -209,7 +226,7 @@ export async function cargarPlanDelDia(
 
   const paramsSede = sedeId ? [sedeId] : []
   const { rows: vit } = await client.query(
-    `select pv.product_id, p.nombre, ps.tamano, pv.cantidad, pv.cantidad_domingo, p.area_produccion as area, (c.nombre = 'Empanadas') as es_empanada
+    `select pv.product_id, p.nombre, ps.tamano, pv.cantidad, pv.cantidad_domingo, pv.hora_salida, p.area_produccion as area, (c.nombre = 'Empanadas') as es_empanada
      from plan_vitrina pv
      join products p on p.id = pv.product_id
      left join categories c on c.id = p.category_id
@@ -217,7 +234,8 @@ export async function cargarPlanDelDia(
      ${sedeId ? 'where pv.sede_id = $1' : ''}`,
     paramsSede
   )
-  const vitrina: LineaVitrina[] = vit.map((v) => ({
+  const vitrina: VitrinaConHora[] = vit.map((v) => ({
+    hora: v.hora_salida ?? null,
     productId: v.product_id,
     nombre: v.nombre,
     tamano: v.tamano,
@@ -260,10 +278,13 @@ export async function cargarPlanDelDia(
       saldo: e.saldo,
       reservados: e.reservadosDelDia,
       paraVender: e.paraVender,
+      porDestino: e.porDestino,
     }))
   }
   return {
     reservas,
+    queSale: armarQueSaleHoy(fechaISO, demanda, vitrina, producidos),
+    faltantes: calcularFaltantes(demanda, producidos),
     fecha: fechaISO,
     sedeId,
     lineas,
