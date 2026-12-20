@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
+import { olvidarEntregasAlDeshacer } from '../services/despacho.js'
 import { NOMBRE_ENTIDAD_COBRO, entidadDeCobro, normalizarTelefono, validarRuc } from '@bakebrothers/domain'
 import { pool, contextoTx, withTenantTx, tenantPorSlug } from '../db.js'
 import { leerConfigEmisor } from '../mifact/config.js'
@@ -280,6 +281,8 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
           [req.tenantId, o.id, motivo, req.operador!.id]
         )
         await c.query(`update orders set estado = 'out_for_delivery', actualizado_en = now() where id = $1`, [o.id])
+        // Las entregas (parciales o completa) de la D2 quedan deshechas: el stock ya lo devolvió el trigger.
+        await olvidarEntregasAlDeshacer(c, o.id, motivo, req.operador!.id)
         const comp = (
           await c.query(
             `select serie, correlativo, estado from comprobantes

@@ -38,12 +38,13 @@ export const RUTAS_COMUNES = ['hoy', 'ajustes', 'avisos'] as const
 export const RUTAS_POR_PERFIL: Record<Exclude<Perfil, 'administracion'>, readonly string[]> = {
   // Caja vende en su local (Nuevo pedido = la pantalla de venta tipo caja; la API la deja en su local) y lleva la caja
   // de su turno (abrir, ingresos/egresos, arqueo y cierre).
-  caja: ['caja', 'pedidos', 'nuevo-pedido', 'stock'],
+  // «Despacho» (Fase 2 · D2): empaque y entrega de los pedidos del local, también entregas parciales.
+  caja: ['caja', 'pedidos', 'nuevo-pedido', 'despacho', 'stock'],
   venta_digital: ['conversaciones', 'pedidos', 'nuevo-pedido', 'clientes'],
   // «Unidades»: Órdenes registra las salidas a calle (los precios internos, pagos y reportes son solo de Administración, en la API).
   ordenes: ['ordenes', 'unidades'],
-  produccion: ['produccion'],
-  empleado_temporal: ['pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'conversaciones', 'stock'],
+  produccion: ['produccion', 'despacho'],
+  empleado_temporal: ['pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'despacho', 'conversaciones', 'stock'],
 }
 
 /** Compatibilidad: lo que abría el «empleado» antes de los perfiles. */

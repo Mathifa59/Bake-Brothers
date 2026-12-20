@@ -35,10 +35,10 @@ export function nombreDePantalla(pathname) {
 const ACCESOS_POR_PERFIL = {
   // «Hoy» va primero para todos (Fase 2): es la pantalla de entrada.
   administracion: ['/hoy', '/resumen', '/pedidos', '/conversaciones'],
-  caja: ['/hoy', '/caja', '/nuevo-pedido', '/pedidos'],
+  caja: ['/hoy', '/caja', '/nuevo-pedido', '/despacho'],
   venta_digital: ['/hoy', '/conversaciones', '/pedidos', '/clientes'],
   ordenes: ['/hoy', '/ordenes', '/pedidos', '/clientes'],
-  produccion: ['/hoy', '/produccion', '/ordenes', '/stock'],
+  produccion: ['/hoy', '/produccion', '/despacho', '/stock'],
   empleado_temporal: ['/hoy', '/pedidos', '/conversaciones', '/ordenes'],
 }
 const ORDEN_PERFILES = ['administracion', 'caja', 'venta_digital', 'ordenes', 'produccion', 'empleado_temporal']
@@ -91,7 +91,7 @@ function ItemMenu({ seccion, contador }) {
     <NavLink
       to={seccion.ruta}
       className={({ isActive }) =>
-        `relative flex w-[76px] shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-2 text-center transition-colors ${
+        `relative flex w-[76px] shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-2 text-center transition-colors xl:w-[72px] xl:px-0.5 ${
           isActive ? 'bg-acento-suave text-acento-oscuro' : 'text-gris hover:bg-borde/50'
         }`
       }
@@ -146,7 +146,7 @@ function MenuSecciones() {
       <div className="relative">
         <div
           ref={contenedor}
-          className={`sin-barra-scroll flex gap-1 overflow-x-auto py-2 md:flex-wrap md:justify-center md:overflow-visible ${MARCO}`}
+          className={`sin-barra-scroll flex gap-1 overflow-x-auto py-2 md:flex-wrap md:justify-center md:overflow-visible xl:gap-0 ${MARCO}`}
         >
           {seccionesVisibles.map((s) => (
             <ItemMenu key={s.ruta} seccion={s} contador={s.conAlertas ? alertas?.total : 0} />

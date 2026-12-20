@@ -379,3 +379,21 @@ export {
   type Faltante,
   type VitrinaConHora,
 } from './queSaleHoy.js'
+export {
+  ESTADOS_DESPACHABLES,
+  estadoDespacho,
+  esMotivoMerma,
+  lineaPendienteDeEntrega,
+  montoDeEntrega,
+  MOTIVOS_MERMA,
+  NOMBRE_ESTADO_DESPACHO,
+  textoMotivoMerma,
+  todoEmpacado,
+  todoEntregado,
+  validarEmpaque,
+  validarEntrega,
+  type EstadoDespacho,
+  type LineaDespacho,
+  type MotivoMerma,
+  type ProblemaCantidades,
+} from './despacho.js'

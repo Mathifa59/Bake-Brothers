@@ -10,6 +10,7 @@ import Pedidos from './pages/Pedidos'
 import NuevoPedido from './pages/NuevoPedido'
 import Ordenes from './pages/Ordenes'
 import Produccion from './pages/Produccion'
+import Despacho from './pages/Despacho'
 import PlanVitrina from './pages/PlanVitrina'
 import Stock from './pages/Stock'
 import Catalogo from './pages/Catalogo'
@@ -84,6 +85,7 @@ function Contenido() {
           <Route path="/nuevo-pedido" element={protegida(<NuevoPedido />)} />
           <Route path="/ordenes" element={protegida(<Ordenes />)} />
           <Route path="/produccion" element={protegida(<Produccion />)} />
+          <Route path="/despacho" element={protegida(<Despacho />)} />
           <Route path="/plan-vitrina" element={protegida(<PlanVitrina />)} />
           <Route path="/stock" element={protegida(<Stock />)} />
           <Route path="/catalogo" element={protegida(<Catalogo />)} />

@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, Settings2 } from 'lucide-react'
-import { AREAS_PRODUCCION, fechaLimaISO, nombreDeArea, sumarDiasISO } from '@bakebrothers/domain'
+import { CheckCircle2, Settings2, Tag, Trash2 } from 'lucide-react'
+import { AREAS_PRODUCCION, fechaLimaISO, MOTIVOS_MERMA, NOMBRE_DESTINO, nombreDeArea, sumarDiasISO } from '@bakebrothers/domain'
 import { useAuth } from '../../context/AuthContext'
 import { supabase } from '../../lib/supabase'
 import { useAhora, useDatosVivos } from '../../lib/datos'
-import { ajustarReserva, marcarProducido, traerPlanDelDia } from '../../lib/apiClient'
+import { abrirEtiquetas, ajustarReserva, marcarProducido, registrarMerma, traerPlanDelDia } from '../../lib/apiClient'
 import HojaDelDiaBarra, { useTapaBarraHoja } from '../ordenes/HojaDelDia'
 import { fechaCorta } from '../../utils/formato'
 import { mensajeDeError } from '../../utils/ordenes'
 import { Cargando, ErrorCarga, Pill, Tarjeta } from '../bakeos/ui'
 
-function LineaPlan({ linea, reserva, puedeMarcar, motivoNoPuede, onMarcar, onAjustar, guardando }) {
+function LineaPlan({ linea, reserva, puedeMarcar, motivoNoPuede, onMarcar, onAjustar, guardando, salidas, merma, onMerma, onEtiquetas }) {
   const [otra, setOtra] = useState(false)
   useTapaBarraHoja(otra)
   const [cantidad, setCantidad] = useState(String(linea.total))
@@ -41,7 +41,25 @@ function LineaPlan({ linea, reserva, puedeMarcar, motivoNoPuede, onMarcar, onAju
         {linea.vitrina > 0 && <span>Vitrina {linea.vitrina}</span>}
         {linea.antesDe8 > 0 && <Pill tono="prioridad">{linea.antesDe8} antes de las 8:00</Pill>}
         {linea.origen === 'catering' && <Pill tono="lila">Catering</Pill>}
+        {merma?.cantidad > 0 && <Pill tono="prioridad">Merma {merma.cantidad}</Pill>}
       </div>
+
+      {/* Fase 2 · D2: para quién y a qué hora sale cada parte de lo que produce esta área. */}
+      {salidas?.length > 0 && (
+        <ul className="mt-2 divide-y divide-borde/70 rounded-xl bg-crema/60 px-3 text-[13px]">
+          {salidas.map((f, i) => (
+            <li key={i} className={`flex items-center gap-2 py-1.5 ${f.salio ? 'text-gris line-through' : ''}`}>
+              <span className="w-16 shrink-0 font-semibold tabular-nums">{f.minutos === null ? 'Sin hora' : f.hora}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {NOMBRE_DESTINO[f.destino]}
+                {f.pedido ? ` · ${f.pedido}` : ''}
+                {f.cliente ? ` · ${f.cliente}` : ''}
+              </span>
+              <span className="shrink-0 font-bold tabular-nums">{f.cantidad}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {esProducto && (
         <div className="mt-3">
@@ -101,9 +119,94 @@ function LineaPlan({ linea, reserva, puedeMarcar, motivoNoPuede, onMarcar, onAju
           {producida !== null && !otra && reserva && (
             <ReservaLinea reserva={reserva} producida={producida} puedeAjustar={puedeMarcar} onAjustar={(n, motivo) => onAjustar(linea, n, motivo)} />
           )}
+          {puedeMarcar && !otra && <AccionesLinea linea={linea} onMerma={onMerma} onEtiquetas={onEtiquetas} />}
         </div>
       )}
     </li>
+  )
+}
+
+/** Merma (con motivo de la lista; «otro» pide nota) y etiquetas de bandeja de este producto. */
+function AccionesLinea({ linea, onMerma, onEtiquetas }) {
+  const [abierto, setAbierto] = useState(false)
+  useTapaBarraHoja(abierto)
+  const [n, setN] = useState('1')
+  const [motivo, setMotivo] = useState('quemado')
+  const [nota, setNota] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const ok = Number(n) > 0 && (motivo !== 'otro' || nota.trim().length >= 3)
+  const guardar = async () => {
+    setEnviando(true)
+    const bien = await onMerma(linea, { cantidad: Number(n), motivo, nota: nota.trim() || null })
+    setEnviando(false)
+    if (bien) {
+      setAbierto(false)
+      setN('1')
+      setNota('')
+    }
+  }
+  return (
+    <div className="mt-2">
+      {!abierto ? (
+        <div className="flex gap-2">
+          <button type="button" onClick={() => onEtiquetas(linea)} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-borde text-xs font-semibold text-tinta transition hover:bg-crema">
+            <Tag size={14} aria-hidden="true" /> Etiquetas
+          </button>
+          <button type="button" onClick={() => setAbierto(true)} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-borde text-xs font-semibold text-gris transition hover:bg-crema">
+            <Trash2 size={14} aria-hidden="true" /> Merma
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2 rounded-xl border border-borde bg-white p-3">
+          <p className="text-xs font-semibold">Merma: sale del stock y queda en el turno</p>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Motivo de la merma">
+            {MOTIVOS_MERMA.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={motivo === m.id}
+                onClick={() => setMotivo(m.id)}
+                className={`h-9 rounded-full px-3 text-xs font-semibold transition ${motivo === m.id ? 'bg-tinta text-white' : 'bg-borde/60 text-gris'}`}
+              >
+                {m.nombre}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-gris" htmlFor={`merma-${linea.clave}`}>
+              Cantidad
+            </label>
+            <input
+              id={`merma-${linea.clave}`}
+              type="number"
+              inputMode="numeric"
+              min="1"
+              value={n}
+              onChange={(e) => setN(e.target.value)}
+              className="h-10 w-20 rounded-xl border border-borde bg-hueso text-center text-base font-bold outline-none focus:border-acento"
+            />
+          </div>
+          <input
+            type="text"
+            value={nota}
+            onChange={(e) => setNota(e.target.value)}
+            placeholder={motivo === 'otro' ? 'Qué pasó (obligatorio)' : 'Nota (opcional)'}
+            aria-label="Nota de la merma"
+            className="h-10 w-full rounded-xl border border-borde bg-hueso px-3 text-sm outline-none focus:border-acento"
+          />
+          <p className="text-[11px] text-gris">La degustación no es merma: va como canje en Nuevo pedido.</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={!ok || enviando} onClick={guardar} className="h-10 flex-1 rounded-xl bg-tinta text-sm font-semibold text-white disabled:opacity-40">
+              {enviando ? 'Guardando…' : 'Registrar merma'}
+            </button>
+            <button type="button" onClick={() => setAbierto(false)} className="h-10 rounded-xl border border-borde px-3 text-sm text-gris">
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -210,6 +313,13 @@ export default function PlanDelDia() {
   const [sedes, setSedes] = useState([])
   const [sedeId, setSedeId] = useState('') // admin: '' = todas las sedes
   const [guardando, setGuardando] = useState(null)
+  // Cada área ve solo su parte (se recuerda en el dispositivo: la mesa de empanadería abre en empanadería).
+  const [area, setArea] = useState(() => localStorage.getItem('bb_area_produccion') || '')
+  const elegirArea = (a) => {
+    setArea(a)
+    if (a) localStorage.setItem('bb_area_produccion', a)
+    else localStorage.removeItem('bb_area_produccion')
+  }
   const [errorAccion, setErrorAccion] = useState(null)
 
   useEffect(() => {
@@ -268,6 +378,28 @@ export default function PlanDelDia() {
       return false
     }
   }
+  const merma = async (linea, datosMerma) => {
+    setErrorAccion(null)
+    try {
+      await registrarMerma({ ...(esAdmin ? { sedeId } : {}), productId: linea.productId, tamano: linea.tamano, ...datosMerma })
+      await recargar()
+      return true
+    } catch (err) {
+      setErrorAccion(mensajeDeError(err))
+      return false
+    }
+  }
+  const etiquetas = async (filtro) => {
+    setErrorAccion(null)
+    try {
+      await abrirEtiquetas({ fecha, sedeId: esAdmin ? sedeId : null, ...filtro })
+    } catch (err) {
+      setErrorAccion(mensajeDeError(err))
+    }
+  }
+  const claveSalida = (x) => `${x.nombre}|${x.tamano ?? ''}|${(x.sabor ?? '').toLowerCase()}`
+  const salidasDe = (l) => (plan?.queSale?.filas ?? []).filter((f) => claveSalida(f) === claveSalida(l))
+  const mermaDe = (l) => (plan?.mermas ?? []).find((m) => m.productId === l.productId && (m.tamano ?? null) === (l.tamano ?? null))
   const reservaDe = (l) => (plan?.reservas ?? []).find((r) => r.productId === l.productId && (r.tamano ?? null) === (l.tamano ?? null))
 
   // La hoja del día (todas las órdenes en un PDF) es la principal; el resumen y la hoja de cada área van en «Más».
@@ -281,7 +413,7 @@ export default function PlanDelDia() {
 
   // Agrupa por área, en el orden que ya trae el plan.
   const grupos = []
-  for (const l of plan?.lineas ?? []) {
+  for (const l of (plan?.lineas ?? []).filter((x) => !area || x.area === area)) {
     const nombre = nombreDeArea(l.area)
     const g = grupos.find((x) => x.nombre === nombre)
     if (g) g.lineas.push(l)
@@ -345,6 +477,30 @@ export default function PlanDelDia() {
       </div>
 
 
+      <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Área">
+        {[{ id: '', nombre: 'Todas' }, ...AREAS_PRODUCCION].map((a) => (
+          <button
+            key={a.id || 'todas'}
+            type="button"
+            role="tab"
+            aria-selected={area === a.id}
+            onClick={() => elegirArea(a.id)}
+            className={`h-10 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${area === a.id ? 'bg-tinta text-white' : 'bg-borde/60 text-gris'}`}
+          >
+            {a.nombre}
+          </button>
+        ))}
+        {area && puedeMarcar && (
+          <button
+            type="button"
+            onClick={() => etiquetas({ area })}
+            className="ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-borde px-3.5 text-xs font-semibold text-tinta"
+          >
+            <Tag size={14} aria-hidden="true" /> Etiquetas de {nombreDeArea(area)}
+          </button>
+        )}
+      </div>
+
       {errorAccion && (
         <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">
           {errorAccion}
@@ -407,6 +563,10 @@ export default function PlanDelDia() {
                       motivoNoPuede={motivoNoPuede}
                       onMarcar={marcar}
                       guardando={guardando === l.clave}
+                      salidas={salidasDe(l)}
+                      merma={mermaDe(l)}
+                      onMerma={merma}
+                      onEtiquetas={(x) => etiquetas({ productId: x.productId, tamano: x.tamano })}
                     />
                   ))}
                 </ul>

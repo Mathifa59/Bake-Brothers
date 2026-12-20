@@ -28,11 +28,16 @@ export interface MovimientoStock {
   cantidad: number
   motivo?: string | null
   orderId?: string | null
-  referenciaTipo?: 'caja_turno' | 'salida_unidad' | 'porcionado' | 'produccion' | null
+  referenciaTipo?: 'caja_turno' | 'salida_unidad' | 'porcionado' | 'produccion' | 'entrega' | null
   referenciaId?: string | null
   destino?: 'vitrina' | 'mayorista' | 'ruta' | null
   cajaTurnoId?: string | null
   usuarioId?: string | null
+  /** Merma (0071): motivo de la lista, precio de catálogo al momento, costo (vacío por ahora) y turno del equipo. */
+  mermaMotivo?: 'quemado' | 'roto' | 'mal_formado' | 'vencido' | 'otro' | null
+  valorUnitario?: number | null
+  costoUnitario?: number | null
+  turnoEquipoId?: string | null
 }
 
 export interface MovimientoRegistrado {
@@ -43,10 +48,12 @@ export interface MovimientoRegistrado {
 
 export async function registrarMovimientoStock(db: pg.PoolClient, m: MovimientoStock): Promise<MovimientoRegistrado | null> {
   if (!m.cantidad) return null
+  // Las columnas de la 0071 solo se mandan cuando se usan (la API puede correr un momento antes que la migración).
+  const extra = m.mermaMotivo != null || m.valorUnitario != null || m.costoUnitario != null || m.turnoEquipoId != null
   const { rows } = await db.query<{ id: string; saldo_despues: number | null; faltante: number }>(
     `insert into stock_movimientos (tenant_id, sede_id, product_id, product_size_id, tipo, cantidad, motivo, order_id,
-                                    referencia_tipo, referencia_id, destino, caja_turno_id, creado_por)
-     select p.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (select id from usuarios_dashboard where id::text = $12::text)
+                                    referencia_tipo, referencia_id, destino, caja_turno_id, creado_por${extra ? ', merma_motivo, valor_unitario, costo_unitario, turno_equipo_id' : ''})
+     select p.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (select id from usuarios_dashboard where id::text = $12::text)${extra ? ', $13, $14, $15, $16' : ''}
        from products p where p.id = $2
      returning id, saldo_despues, faltante`,
     [
@@ -62,6 +69,7 @@ export async function registrarMovimientoStock(db: pg.PoolClient, m: MovimientoS
       m.destino ?? null,
       m.cajaTurnoId ?? null,
       m.usuarioId ?? null,
+      ...(extra ? [m.mermaMotivo ?? null, m.valorUnitario ?? null, m.costoUnitario ?? null, m.turnoEquipoId ?? null] : []),
     ]
   )
   const r = rows[0]

@@ -41,7 +41,12 @@ interface EncargoPendiente {
  */
 async function encargosPendientes(client: pg.PoolClient, fechaISO: string, sku: Sku): Promise<EncargoPendiente[]> {
   const { rows } = await client.query<{ order_id: string; numero: string; hora: string | null; canal: string; pide: number; reservado: number }>(
-    `select o.id as order_id, o.numero, o.horario_entrega as hora, o.canal, l.cantidad::int as pide,
+    // Lo que pide = lo pedido menos lo que ya salió por el pedido (entregas parciales, Fase 2 · D2).
+    `select o.id as order_id, o.numero, o.horario_entrega as hora, o.canal,
+            (l.cantidad - coalesce((select -sum(m.cantidad) from stock_movimientos m
+                       where m.order_id = o.id
+                         and (m.tipo in ('venta','canje') or (m.tipo = 'devolucion' and m.referencia_tipo is null))
+                         and m.product_id = l.product_id and m.product_size_id is not distinct from l.product_size_id), 0))::int as pide,
             coalesce((select sum(m.cantidad) from stock_movimientos m
                        where m.order_id = o.id and m.tipo in ('reserva','liberacion')
                          and m.product_id = l.product_id and m.product_size_id is not distinct from l.product_size_id), 0)::int as reservado

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { ajustarReserva } from '../services/reservas.js'
+import { mermasDelDia } from '../services/despacho.js'
 import { z } from 'zod'
 import { contextoTx, pool, withTenantTx } from '../db.js'
 import { exigirPerfil, verificarJwtOperador, veTodosLosLocalesEn, type OperadorAutenticado } from '../auth/verificarJwtOperador.js'
@@ -133,7 +134,8 @@ export function dashboardProduccionRoutes(app: FastifyInstance) {
     const sede = resolverSede(req.operador!, q.sedeId, 'produccion')
     if (!sede.ok) return reply.code(sede.codigo).send({ error: sede.error })
     // Solo lectura: con el pool, para que las consultas del plan vayan a la vez.
-    return cargarPlanDelDia(pool, req.tenantId, q.fecha, sede.sedeId)
+    const [plan, mermas] = await Promise.all([cargarPlanDelDia(pool, req.tenantId, q.fecha, sede.sedeId), mermasDelDia(pool, q.fecha, sede.sedeId)])
+    return { ...plan, mermas }
   })
 
   app.post('/api/dashboard/produccion/producido', produccion, async (req, reply) => {

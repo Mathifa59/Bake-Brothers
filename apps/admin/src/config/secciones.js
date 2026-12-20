@@ -22,8 +22,7 @@ import {
   ClipboardList,
   Store,
   Wallet,
-  Sun,
-} from 'lucide-react'
+  Sun, PackageCheck } from 'lucide-react'
 
 /**
  * Menú de secciones de Bake OS: solo las que funcionan con datos reales.
@@ -41,6 +40,8 @@ export const SECCIONES_ACTIVAS = [
   // Mayoristas, Rappi y encargos para el día siguiente (reemplaza el grupo de WhatsApp + Excel de la noche).
   { ruta: '/ordenes', etiqueta: 'Órdenes', icono: ClipboardList },
   { ruta: '/produccion', etiqueta: 'Producción', icono: Factory },
+  // Fase 2 · D2: empacar y entregar (también por partes). Caja, Producción y Administración.
+  { ruta: '/despacho', etiqueta: 'Despacho', icono: PackageCheck },
   // Calle y Mayoristas a precio interno: salidas (Órdenes y Administración), reporte y precios (solo Administración).
   { ruta: '/unidades', etiqueta: 'Unidades', icono: Store },
   { ruta: '/stock', etiqueta: 'Stock', icono: Package },

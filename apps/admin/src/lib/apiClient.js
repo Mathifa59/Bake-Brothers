@@ -395,3 +395,22 @@ export const cambiarPendienteTurno = (id, cambio) => enviar(`/api/dashboard/hoy/
 export const listaDePuestos = () => llamar('/api/dashboard/puestos')
 export const guardarPuestoTurno = (puesto) => enviar('/api/dashboard/puestos', puesto)
 export const rutaQueSaleHoy = (sedeId, fecha, formato = 'ticket') => `/api/dashboard/hoy/que-sale.pdf${consulta({ sedeId, fecha, formato })}`
+
+// ——— Fase 2 · D2: empaque, despacho (entregas parciales), merma y etiquetas de bandeja ———
+export const traerDespacho = (fecha, sedeId) =>
+  llamar(`/api/dashboard/despacho?fecha=${encodeURIComponent(fecha)}${sedeId ? `&sedeId=${encodeURIComponent(sedeId)}` : ''}`)
+export const guardarEmpaque = (numero, lineas) =>
+  llamar(`/api/dashboard/orders/${encodeURIComponent(numero)}/empaque`, { method: 'POST', body: { lineas } })
+export const registrarEntrega = (numero, lineas, nota) =>
+  llamar(`/api/dashboard/orders/${encodeURIComponent(numero)}/entregas`, { method: 'POST', body: { lineas, nota: nota || null } })
+export const deshacerEntregaParcial = (numero, entregaId, motivo) =>
+  llamar(`/api/dashboard/orders/${encodeURIComponent(numero)}/entregas/${encodeURIComponent(entregaId)}/deshacer`, { method: 'POST', body: { motivo } })
+export const registrarMerma = (cuerpo) => llamar('/api/dashboard/produccion/merma', { method: 'POST', body: cuerpo })
+export function abrirEtiquetas({ fecha, sedeId, productId, tamano, area }) {
+  const q = new URLSearchParams({ fecha })
+  if (sedeId) q.set('sedeId', sedeId)
+  if (productId) q.set('productId', productId)
+  if (tamano) q.set('tamano', tamano)
+  if (area) q.set('area', area)
+  return abrirPdfAutenticado(`/api/dashboard/produccion/etiquetas.pdf?${q.toString()}`, `etiquetas-${fecha}.pdf`)
+}

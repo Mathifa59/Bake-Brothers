@@ -13,7 +13,7 @@ import {
   type Perfil,
 } from '../src/index.js'
 
-const TODAS = ['resumen', 'control-tower', 'caja', 'pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'stock', 'catalogo', 'clientes', 'atencion', 'conversaciones', 'metricas', 'atribucion', 'plan-vitrina', 'equipo', 'unidades', 'ajustes', 'avisos']
+const TODAS = ['resumen', 'control-tower', 'caja', 'pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'despacho', 'stock', 'catalogo', 'clientes', 'atencion', 'conversaciones', 'metricas', 'atribucion', 'plan-vitrina', 'equipo', 'unidades', 'ajustes', 'avisos']
 const rutasDe = (perfiles: Perfil[]) => TODAS.filter((r) => puedeVerRuta(perfiles, r))
 
 describe('perfiles del panel', () => {
@@ -22,10 +22,10 @@ describe('perfiles del panel', () => {
   })
 
   it('cada perfil abre solo lo suyo (más Ajustes y Avisos)', () => {
-    expect(rutasDe(['caja'])).toEqual(['caja', 'pedidos', 'nuevo-pedido', 'stock', 'ajustes', 'avisos'])
+    expect(rutasDe(['caja'])).toEqual(['caja', 'pedidos', 'nuevo-pedido', 'despacho', 'stock', 'ajustes', 'avisos'])
     expect(rutasDe(['venta_digital'])).toEqual(['pedidos', 'nuevo-pedido', 'clientes', 'conversaciones', 'ajustes', 'avisos'])
     expect(rutasDe(['ordenes'])).toEqual(['ordenes', 'unidades', 'ajustes', 'avisos'])
-    expect(rutasDe(['produccion'])).toEqual(['produccion', 'ajustes', 'avisos'])
+    expect(rutasDe(['produccion'])).toEqual(['produccion', 'despacho', 'ajustes', 'avisos'])
   })
 
   it('Equipo (cuentas del panel) solo lo abre Administración', () => {
@@ -49,7 +49,7 @@ describe('perfiles del panel', () => {
   })
 
   it('el empleado transitorio conserva exactamente el acceso de antes (sin Clientes)', () => {
-    expect(rutasDe(['empleado_temporal'])).toEqual(['pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'stock', 'conversaciones', 'ajustes', 'avisos'].sort((a, b) => TODAS.indexOf(a) - TODAS.indexOf(b)))
+    expect(rutasDe(['empleado_temporal'])).toEqual(['pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'despacho', 'stock', 'conversaciones', 'ajustes', 'avisos'].sort((a, b) => TODAS.indexOf(a) - TODAS.indexOf(b)))
     expect(puedeVerRuta(['empleado_temporal'], 'clientes')).toBe(false)
   })
 
