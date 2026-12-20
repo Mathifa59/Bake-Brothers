@@ -22,6 +22,8 @@ import { dashboardComprobantesRoutes } from './routes/dashboardComprobantes.js'
 import { dashboardEquipoRoutes } from './routes/dashboardEquipo.js'
 import { dashboardPorcionadoRoutes } from './routes/dashboardPorcionado.js'
 import { dashboardUnidadesRoutes } from './routes/dashboardUnidades.js'
+import { dashboardTrasladosRoutes } from './routes/dashboardTraslados.js'
+import { dashboardRutaRoutes } from './routes/dashboardRuta.js'
 import { dashboardCajaRoutes } from './routes/dashboardCaja.js'
 import { dashboardHoyRoutes } from './routes/dashboardHoy.js'
 import { dashboardClientesRoutes } from './routes/dashboardClientes.js'
@@ -128,6 +130,8 @@ export async function buildApp() {
   dashboardEquipoRoutes(app)
   dashboardPorcionadoRoutes(app)
   dashboardUnidadesRoutes(app)
+  dashboardTrasladosRoutes(app)
+  dashboardRutaRoutes(app)
   dashboardCajaRoutes(app)
   dashboardHoyRoutes(app)
   dashboardClientesRoutes(app)

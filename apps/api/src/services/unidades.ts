@@ -245,6 +245,11 @@ export interface Salida {
   creadoEn: string
   salioPor: string | null
   salioEn: string | null
+  /** Ruta (Fase 2 · D3, 0072): quién la lleva, en qué y si ya se liquidó. */
+  responsableId: string | null
+  responsable: string | null
+  vehiculo: 'auto' | 'moto' | 'a_pie' | null
+  liquidadaEn: string | null
   items: Array<{
     id: string
     productId: string
@@ -313,6 +318,10 @@ export async function listarSalidas(f: { desde?: string; hasta?: string; unidadI
       creadoEn: new Date(s.creado_en).toISOString(),
       salioPor: s.salio_por_nombre ?? null,
       salioEn: s.salio_en ? new Date(s.salio_en).toISOString() : null,
+      responsableId: s.responsable_id ?? null,
+      responsable: s.responsable_nombre ?? null,
+      vehiculo: s.vehiculo ?? null,
+      liquidadaEn: s.liquidada_en ? new Date(s.liquidada_en).toISOString() : null,
       items: mios.map((i) => ({
         id: i.id,
         productId: i.product_id,
@@ -336,6 +345,15 @@ async function leerSalida(db: pg.PoolClient, id: string, bloquear = true) {
   return rows[0]
 }
 
+/** Quién lleva la ruta: una cuenta del equipo (se guarda también su nombre) o solo un nombre escrito. */
+async function resolverResponsable(db: pg.PoolClient, id: string | null, nombre: string | null): Promise<{ id: string | null; nombre: string | null }> {
+  const escrito = nombre?.trim() || null
+  if (!id) return { id: null, nombre: escrito }
+  const { rows } = await db.query(`select coalesce(nombre, usuario) as nombre from usuarios_dashboard where id = $1 and coalesce(activo, true)`, [id])
+  if (!rows[0]) throw new ErrorUnidades(400, 'RESPONSABLE_NO_VALIDO', 'Esa persona no está en el equipo.')
+  return { id, nombre: escrito ?? rows[0].nombre }
+}
+
 async function validarSede(db: pg.PoolClient, sedeId: string) {
   const { rows } = await db.query(`select 1 from sedes where id = $1 and activo`, [sedeId])
   if (!rows[0]) throw new ErrorUnidades(400, 'SEDE_NO_VALIDA', 'Ese local no existe o está inactivo.')
@@ -355,6 +373,10 @@ export interface DatosNuevaSalida {
   fecha: string
   horaSalida?: string | null
   nota?: string | null
+  /** Ruta (0072): quién la lleva y en qué. */
+  responsableId?: string | null
+  responsableNombre?: string | null
+  vehiculo?: 'auto' | 'moto' | 'a_pie' | null
   items: ItemEntrada[]
   /** true = registrar directamente lo que salió (sin planificar antes). */
   confirmar?: boolean
@@ -368,9 +390,11 @@ export async function crearSalida(actorId: string, d: DatosNuevaSalida): Promise
       throw new ErrorUnidades(400, 'MAYORISTAS_VA_POR_ORDENES', 'Lo de mayoristas se registra en Órdenes (se valoriza solo); acá van las salidas de la calle.')
     await validarSede(db, d.sedeId)
     const items = await resolverItems(db, d.items)
+    const responsable = await resolverResponsable(db, d.responsableId ?? null, d.responsableNombre ?? null)
     const { rows } = await db.query(
-      `insert into salidas_unidad (unidad_id, sede_id, fecha, hora_salida, nota, creado_por) values ($1, $2, $3, $4, $5, $6) returning id`,
-      [d.unidadId, d.sedeId, d.fecha, d.horaSalida?.trim() || null, d.nota?.trim() || null, actorId]
+      `insert into salidas_unidad (unidad_id, sede_id, fecha, hora_salida, nota, creado_por, responsable_id, responsable_nombre, vehiculo)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+      [d.unidadId, d.sedeId, d.fecha, d.horaSalida?.trim() || null, d.nota?.trim() || null, actorId, responsable.id, responsable.nombre, d.vehiculo ?? null]
     )
     const id = rows[0].id as string
     for (const it of items) {
@@ -388,7 +412,16 @@ export async function crearSalida(actorId: string, d: DatosNuevaSalida): Promise
 export async function editarSalida(
   actorId: string,
   id: string,
-  d: { fecha?: string; sedeId?: string; horaSalida?: string | null; nota?: string | null; items?: ItemEntrada[] }
+  d: {
+    fecha?: string
+    sedeId?: string
+    horaSalida?: string | null
+    nota?: string | null
+    items?: ItemEntrada[]
+    responsableId?: string | null
+    responsableNombre?: string | null
+    vehiculo?: 'auto' | 'moto' | 'a_pie' | null
+  }
 ): Promise<void> {
   return conActor(actorId, async (db) => {
     const s = await leerSalida(db, id)
@@ -402,6 +435,12 @@ export async function editarSalida(
               hora_salida = case when $6::boolean then $7 else hora_salida end where id = $1`,
       [id, d.fecha ?? null, d.sedeId ?? null, d.nota !== undefined, d.nota?.trim() || null, d.horaSalida !== undefined, d.horaSalida?.trim() || null]
     )
+    // Solo cambia lo que se manda: cambiar el vehículo no borra a quien lleva la ruta, ni al revés.
+    if (d.responsableId !== undefined || d.responsableNombre !== undefined) {
+      const responsable = await resolverResponsable(db, d.responsableId ?? null, d.responsableNombre ?? null)
+      await db.query(`update salidas_unidad set responsable_id = $2, responsable_nombre = $3 where id = $1`, [id, responsable.id, responsable.nombre])
+    }
+    if (d.vehiculo !== undefined) await db.query(`update salidas_unidad set vehiculo = $2 where id = $1`, [id, d.vehiculo])
     if (d.items) {
       const items = await resolverItems(db, d.items)
       await db.query(`delete from salidas_unidad_items where salida_id = $1`, [id])
@@ -479,6 +518,7 @@ export async function registrarDevolucion(actorId: string, id: string, items: Ar
   return conActor(actorId, async (db) => {
     const s = await leerSalida(db, id)
     if (s.estado !== 'salio') throw new ErrorUnidades(409, 'NO_HA_SALIDO', 'Solo se anota lo que volvió de una salida que ya salió.')
+    if (s.liquidada_en) throw new ErrorUnidades(409, 'RUTA_LIQUIDADA', 'La ruta ya está liquidada: no se cambia.')
     const unidad = await unidadPorId(db, s.unidad_id)
     const avisos: string[] = []
     for (const it of items) {

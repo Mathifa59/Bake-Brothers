@@ -22,7 +22,7 @@ import {
   ClipboardList,
   Store,
   Wallet,
-  Sun, PackageCheck } from 'lucide-react'
+  Sun, PackageCheck, Truck } from 'lucide-react'
 
 /**
  * Menú de secciones de Bake OS: solo las que funcionan con datos reales.
@@ -42,6 +42,8 @@ export const SECCIONES_ACTIVAS = [
   { ruta: '/produccion', etiqueta: 'Producción', icono: Factory },
   // Fase 2 · D2: empacar y entregar (también por partes). Caja, Producción y Administración.
   { ruta: '/despacho', etiqueta: 'Despacho', icono: PackageCheck },
+  // Fase 2 · D3: traslados entre locales (Caja y Producción) y la ruta: ventas en ruta y liquidación (Órdenes y Caja).
+  { ruta: '/traslados', etiqueta: 'Traslados', icono: Truck },
   // Calle y Mayoristas a precio interno: salidas (Órdenes y Administración), reporte y precios (solo Administración).
   { ruta: '/unidades', etiqueta: 'Unidades', icono: Store },
   { ruta: '/stock', etiqueta: 'Stock', icono: Package },

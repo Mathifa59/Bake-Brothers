@@ -5,10 +5,16 @@ import { confirmarSalio, crearSalida, editarSalida, mensajeDeErrorUnidades, regi
 import { diaLegible, mananaLima, nombreSku } from '../../utils/unidades'
 import { Campo, claseEntrada, Hoja, Interruptor, MensajeError } from '../equipo/campos'
 
+const VEHICULOS = [
+  ['auto', 'Auto'],
+  ['moto', 'Moto'],
+  ['a_pie', 'A pie'],
+]
+
 const sinTildes = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 /** Buscador de productos (con su tamaño) para agregar líneas. */
-function SelectorProductos({ skus, yaAgregados, onAgregar }) {
+export function SelectorProductos({ skus, yaAgregados, onAgregar }) {
   const [texto, setTexto] = useState('')
   const resultados = useMemo(() => {
     const q = sinTildes(texto).trim()
@@ -77,7 +83,7 @@ function Cantidad({ valor, onCambio, minimo = 0, etiqueta }) {
   )
 }
 
-function Lineas({ lineas, onCambio, onQuitar, minimo = 1 }) {
+export function Lineas({ lineas, onCambio, onQuitar, minimo = 1 }) {
   if (lineas.length === 0) return <p className="rounded-xl bg-borde/40 px-3.5 py-3 text-sm text-gris">Todavía no hay productos. Búscalos arriba.</p>
   return (
     <ul className="flex flex-col gap-2">
@@ -98,7 +104,7 @@ function Lineas({ lineas, onCambio, onQuitar, minimo = 1 }) {
 
 const skuDeItem = (i) => ({ clave: `${i.productId}:${i.productSizeId ?? ''}`, productId: i.productId, productSizeId: i.productSizeId })
 const claveSku = (s) => `${s.productId}:${s.productSizeId ?? ''}`
-const aLinea = (s, cantidad) => ({ clave: claveSku(s), productId: s.productId, productSizeId: s.productSizeId, nombre: nombreSku(s), cantidad })
+export const aLinea = (s, cantidad) => ({ clave: claveSku(s), productId: s.productId, productSizeId: s.productSizeId, nombre: nombreSku(s), cantidad })
 
 /** Nueva salida a calle, o edición de una planificada. */
 export function HojaSalida({ unidades, sedes, skus, salida, onCerrar, onGuardada }) {
@@ -110,6 +116,9 @@ export function HojaSalida({ unidades, sedes, skus, salida, onCerrar, onGuardada
   // Fase 2: hora a la que sale la ruta (para «Qué sale hoy» y para reservar en orden de hora). Vacío = sin hora.
   const [horaSalida, setHoraSalida] = useState(salida?.horaSalida ?? '')
   const [yaSalio, setYaSalio] = useState(false)
+  // Ruta (Fase 2 · D3): quién la lleva y en qué. Sale en la liquidación y en el historial.
+  const [responsable, setResponsable] = useState(salida?.responsable ?? '')
+  const [vehiculo, setVehiculo] = useState(salida?.vehiculo ?? '')
   const [lineas, setLineas] = useState(() => (salida ? salida.items.map((i) => ({ ...skuDeItem(i), nombre: i.tamano ? `${i.producto} · ${i.tamano}` : i.producto, cantidad: i.cantidad })) : []))
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
@@ -123,8 +132,9 @@ export function HojaSalida({ unidades, sedes, skus, salida, onCerrar, onGuardada
     setError(null)
     const items = lineas.map((l) => ({ productId: l.productId, productSizeId: l.productSizeId, cantidad: l.cantidad }))
     try {
-      if (salida?.id) await editarSalida(salida.id, { fecha, sedeId, horaSalida: horaSalida || null, nota: nota.trim() || null, items })
-      else await crearSalida({ unidadId, sedeId, fecha, horaSalida: horaSalida || null, nota: nota.trim() || null, items, confirmar: yaSalio })
+      const ruta = { responsableNombre: responsable.trim() || null, vehiculo: vehiculo || null }
+      if (salida?.id) await editarSalida(salida.id, { fecha, sedeId, horaSalida: horaSalida || null, nota: nota.trim() || null, items, ...ruta })
+      else await crearSalida({ unidadId, sedeId, fecha, horaSalida: horaSalida || null, nota: nota.trim() || null, items, confirmar: yaSalio, ...ruta })
       onGuardada()
       onCerrar()
     } catch (err) {
@@ -174,6 +184,25 @@ export function HojaSalida({ unidades, sedes, skus, salida, onCerrar, onGuardada
       <Campo etiqueta="Hora de salida" htmlFor="sal-hora">
         <SelectorHora id="sal-hora" value={horaSalida} onChange={setHoraSalida} vacio="Sin hora" />
       </Campo>
+      <Campo etiqueta="Quién la lleva" htmlFor="sal-responsable">
+        <input id="sal-responsable" value={responsable} onChange={(e) => setResponsable(e.target.value)} maxLength={80} placeholder="Ej. Pedro" className={claseEntrada} />
+      </Campo>
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-semibold">En qué va</legend>
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-borde/60 p-1">
+          {VEHICULOS.map(([id, texto]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={vehiculo === id}
+              onClick={() => setVehiculo(vehiculo === id ? '' : id)}
+              className={`min-h-11 rounded-lg text-sm font-semibold transition-colors ${vehiculo === id ? 'bg-hueso shadow-sm' : 'text-gris'}`}
+            >
+              {texto}
+            </button>
+          ))}
+        </div>
+      </fieldset>
       {!salida?.id && (
         <div className="rounded-2xl border border-borde bg-white p-3.5">
           <Interruptor

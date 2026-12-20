@@ -28,7 +28,7 @@ export interface MovimientoStock {
   cantidad: number
   motivo?: string | null
   orderId?: string | null
-  referenciaTipo?: 'caja_turno' | 'salida_unidad' | 'porcionado' | 'produccion' | 'entrega' | null
+  referenciaTipo?: 'caja_turno' | 'salida_unidad' | 'porcionado' | 'produccion' | 'entrega' | 'traslado' | null
   referenciaId?: string | null
   destino?: 'vitrina' | 'mayorista' | 'ruta' | null
   cajaTurnoId?: string | null

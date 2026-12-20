@@ -92,6 +92,7 @@ export default function Salidas({ unidades, sedes, skus, esAdmin }) {
               </div>
               <p className="mt-0.5 text-xs text-gris">
                 {s.unidad} · desde {s.sede ?? 'un local'}
+                {s.responsable ? ` · lleva ${s.responsable}${s.vehiculo ? ` (${{ auto: 'auto', moto: 'moto', a_pie: 'a pie' }[s.vehiculo]})` : ''}` : ''}
                 {s.creadoPor ? ` · la registró ${s.creadoPor}` : ''}
               </p>
               <ul className="mt-2 space-y-0.5 text-sm">
@@ -130,7 +131,8 @@ export default function Salidas({ unidades, sedes, skus, esAdmin }) {
                   </div>
                 </div>
               )}
-              {s.estado === 'salio' && (
+              {s.liquidadaEn && <p className="mt-2 text-xs font-semibold text-ok">Ruta liquidada. Detalle en Traslados → Ruta.</p>}
+              {s.estado === 'salio' && !s.liquidadaEn && (
                 <button type="button" onClick={() => setHoja({ tipo: 'devolucion', salida: s })} className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-borde bg-white px-3 text-sm font-semibold">
                   <Undo2 size={16} aria-hidden="true" />
                   Anotar lo que volvió

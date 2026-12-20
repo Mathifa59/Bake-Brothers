@@ -37,17 +37,25 @@ const horaSalida = z
   .refine((h) => minutosDelDia(h) !== null, 'Hora no válida')
   .nullish()
 
+// Ruta (0072): quién la lleva (una cuenta del equipo o un nombre) y en qué.
+const responsable = {
+  responsableId: uuid.nullish(),
+  responsableNombre: z.string().trim().max(80).nullish(),
+  vehiculo: z.enum(['auto', 'moto', 'a_pie']).nullish(),
+}
+
 const nuevaSalidaSchema = z.object({
   unidadId: uuid,
   sedeId: uuid,
   fecha,
   horaSalida,
   nota: z.string().trim().max(300).nullish(),
+  ...responsable,
   items: z.array(itemEntrada).min(1).max(80),
   confirmar: z.boolean().optional(),
 })
 const editarSalidaSchema = z
-  .object({ fecha, sedeId: uuid, horaSalida, nota: z.string().trim().max(300).nullable(), items: z.array(itemEntrada).min(1).max(80) })
+  .object({ fecha, sedeId: uuid, horaSalida, nota: z.string().trim().max(300).nullable(), items: z.array(itemEntrada).min(1).max(80), ...responsable })
   .partial()
   .strict()
 const salioSchema = z.object({

@@ -39,12 +39,19 @@ export const RUTAS_POR_PERFIL: Record<Exclude<Perfil, 'administracion'>, readonl
   // Caja vende en su local (Nuevo pedido = la pantalla de venta tipo caja; la API la deja en su local) y lleva la caja
   // de su turno (abrir, ingresos/egresos, arqueo y cierre).
   // «Despacho» (Fase 2 · D2): empaque y entrega de los pedidos del local, también entregas parciales.
-  caja: ['caja', 'pedidos', 'nuevo-pedido', 'despacho', 'stock'],
+  caja: ['caja', 'pedidos', 'nuevo-pedido', 'despacho', 'stock', 'traslados'],
   venta_digital: ['conversaciones', 'pedidos', 'nuevo-pedido', 'clientes'],
+  // Fase 2 · D3: «Traslados» tiene dos pestañas: «Entre locales» (Caja y Producción, de su local) y «Ruta» (ventas en
+  // ruta y liquidación: Órdenes, que arma las salidas, y Caja, que recibe el efectivo). Ver `pestanasTraslados`.
   // «Unidades»: Órdenes registra las salidas a calle (los precios internos, pagos y reportes son solo de Administración, en la API).
-  ordenes: ['ordenes', 'unidades'],
-  produccion: ['produccion', 'despacho'],
-  empleado_temporal: ['pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'despacho', 'conversaciones', 'stock'],
+  ordenes: ['ordenes', 'unidades', 'traslados'],
+  produccion: ['produccion', 'despacho', 'traslados'],
+  empleado_temporal: ['pedidos', 'nuevo-pedido', 'ordenes', 'produccion', 'despacho', 'conversaciones', 'stock', 'traslados'],
+}
+
+/** Pestañas de «Traslados» que ve cada cuenta (Administración, las dos). */
+export function pestanasTraslados(perfiles: readonly Perfil[] | null | undefined): { entreLocales: boolean; ruta: boolean } {
+  return { entreLocales: tienePerfil(perfiles, 'caja', 'produccion', 'empleado_temporal'), ruta: tienePerfil(perfiles, 'ordenes', 'caja', 'empleado_temporal') }
 }
 
 /** Compatibilidad: lo que abría el «empleado» antes de los perfiles. */

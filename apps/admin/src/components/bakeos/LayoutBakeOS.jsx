@@ -91,7 +91,7 @@ function ItemMenu({ seccion, contador }) {
     <NavLink
       to={seccion.ruta}
       className={({ isActive }) =>
-        `relative flex w-[76px] shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-2 text-center transition-colors xl:w-[72px] xl:px-0.5 ${
+        `relative flex w-[76px] shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-2 text-center transition-colors xl:w-[68px] xl:px-0.5 ${
           isActive ? 'bg-acento-suave text-acento-oscuro' : 'text-gris hover:bg-borde/50'
         }`
       }
