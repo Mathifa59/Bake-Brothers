@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { COLUMNAS_PRODUCCION, accionDeProduccion, armarTablero, estadoLegible, fechaLimaISO, sumarDiasISO } from '@bakebrothers/domain'
+import { COLUMNAS_PRODUCCION, accionDeProduccion, armarTablero, compararHoras, estadoLegible, fechaLimaISO, horaDeSalida, sumarDiasISO } from '@bakebrothers/domain'
 import { supabase } from '../lib/supabase'
 import { actualizarEstadoPedido, traerTodo, useAhora, useDatosVivos } from '../lib/datos'
 import { fechaCorta, formatoPrecio } from '../utils/formato'
@@ -12,7 +12,7 @@ const ESTADOS_TABLERO = ['confirmed', 'paid', 'payment_pending', 'in_production'
 // Pedidos activos (sin el tope de 100 de la pantalla de Pedidos), con sus
 // líneas para mostrar qué hay que preparar. RLS por sede; Realtime sobre orders.
 async function cargarPedidosActivos() {
-  return traerTodo(() =>
+  const pedidos = await traerTodo(() =>
     supabase
       .from('orders')
       .select(
@@ -22,6 +22,8 @@ async function cargarPedidosActivos() {
       .order('fecha_entrega', { ascending: true })
       .order('horario_entrega', { ascending: true })
   )
+  // La hora es texto libre: se ordena por la hora real, no alfabéticamente.
+  return pedidos.sort((a, b) => a.fecha_entrega.localeCompare(b.fecha_entrega) || compararHoras(a.horario_entrega, b.horario_entrega))
 }
 
 const FILTROS = [
@@ -48,13 +50,13 @@ function TarjetaPedido({ pedido, hoy, manana, enviando, onAvanzar, mostrarSede }
         <span className="shrink-0 text-xs font-semibold text-gris">{pedido.numero}</span>
       </div>
       <p className="mt-1 text-xs text-gris">
-        {cuando} · {pedido.horario_entrega} · {pedido.tipo_entrega === 'tienda' ? 'Recojo' : 'Delivery'}
+        {cuando} · {horaDeSalida(pedido.horario_entrega) ?? 'Sin hora'} · {pedido.tipo_entrega === 'tienda' ? 'Recojo' : 'Delivery'}
         {pedido.customers?.nombre ? ` · ${pedido.customers.nombre}` : ''}
         {mostrarSede && pedido.sedes?.nombre ? ` · ${pedido.sedes.nombre}` : ''}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <span className="text-xs font-semibold">{formatoPrecio(pedido.total)}</span>
-        {pedido.estado === 'confirmed' && <Pill>Pago contra entrega</Pill>}
+        {pedido.estado === 'confirmed' && pedido.canal !== 'rappi' && <Pill>Por cobrar</Pill>}
         {pedido.requiere_confirmar_combo && pedido.estado !== 'in_production' && pedido.estado !== 'out_for_delivery' && (
           <Pill tono="prioridad">Revisar combo</Pill>
         )}

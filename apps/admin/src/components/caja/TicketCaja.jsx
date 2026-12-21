@@ -1,6 +1,18 @@
 import { Minus, Plus, Trash2, UserRound, X } from 'lucide-react'
+import { horaLegible, horarioDelDia } from '@bakebrothers/domain'
 import SelectorHora from '../ordenes/SelectorHora'
 import { minutosAhoraLima } from '../../utils/ordenes'
+
+// Horas que se ofrecen: hoy, solo las que faltan; en un recojo, solo con el local abierto ese día (si se conoce su horario).
+function horasDisponibles(v) {
+  const ahora = v.fecha === v.hoy ? minutosAhoraLima() + 1 : 0
+  if (v.entrega !== 'recojo' || !v.horarios?.length || !v.fecha) return { desde: ahora, hasta: null, texto: null }
+  const dia = horarioDelDia(v.horarios, v.fecha)
+  if (!dia) return { desde: 0, hasta: 0, texto: 'El local no abre ese día.' }
+  const horario = `${horaLegible(dia.abre)} a ${horaLegible(dia.cierra)}`
+  if (ahora >= dia.cierra) return { desde: 0, hasta: 0, texto: `El local ya cerró hoy (${horario}).` }
+  return { desde: Math.max(ahora, dia.abre), hasta: dia.cierra, texto: `Ese día el local atiende de ${horario}` }
+}
 
 const soles = (n) => `S/ ${Number(n).toFixed(2)}`
 
@@ -62,6 +74,7 @@ const Bloque = ({ titulo, children, derecha }) => (
 export default function TicketCaja({ v, set, lineas, onCantidad, onQuitar, total, clientes, docs, destinos, soloLineas = false, sinLineas = false }) {
   const esCanje = v.canje
   const seLleva = v.entrega === 'ahora'
+  const horas = horasDisponibles(v)
 
   const bloqueLineas = (
     <div>
@@ -76,7 +89,7 @@ export default function TicketCaja({ v, set, lineas, onCantidad, onQuitar, total
                 <p className="text-xs text-gris">{l.precio === null ? 'por cotizar' : `${soles(l.precio)} c/u`}</p>
                 {l.quedan != null && l.cantidad > l.quedan && (
                   <p className="text-xs font-semibold text-amber-800">
-                    {l.quedan === 0 ? 'Sin stock registrado' : `Solo quedan ${l.quedan}`} · faltarán {l.cantidad - l.quedan}
+                    {l.quedan === 0 ? 'Sin stock registrado' : l.quedan === 1 ? 'Solo queda 1' : `Solo quedan ${l.quedan}`} · {l.cantidad - l.quedan === 1 ? 'faltará' : 'faltarán'} {l.cantidad - l.quedan}
                   </p>
                 )}
               </div>
@@ -192,9 +205,11 @@ export default function TicketCaja({ v, set, lineas, onCantidad, onQuitar, total
                 onChange={set.hora}
                 vacio="Elegir…"
                 className="h-11 bg-white"
-                desdeMin={v.fecha === v.hoy ? minutosAhoraLima() : null}
+                desdeMin={horas.desde}
+                hastaMin={horas.hasta}
               />
             </Campo>
+            {horas.texto && <p className="col-span-2 text-xs text-gris">{horas.texto}</p>}
           </div>
         )}
         {v.entrega === 'delivery' && (

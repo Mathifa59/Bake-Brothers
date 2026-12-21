@@ -63,9 +63,11 @@ function textoDeMinutos(min) {
 }
 
 /** Las horas del selector, de 15 en 15 minutos: { valor: '7:30 am', etiqueta: '7:30 a. m.' }. */
-export function opcionesDeHora(desdeMin = null) {
+export function opcionesDeHora(desdeMin = null, hastaMin = null) {
   const lista = []
-  for (let min = PRIMERA_HORA_MIN; min <= ULTIMA_HORA_MIN; min += PASO_MIN) {
+  // hastaMin: la hora de cierre del local (a esa hora exacta ya no se recoge).
+  const ultima = hastaMin !== null ? hastaMin - 1 : ULTIMA_HORA_MIN
+  for (let min = PRIMERA_HORA_MIN; min <= ultima; min += PASO_MIN) {
     if (desdeMin !== null && min < desdeMin) continue
     const valor = textoDeMinutos(min)
     lista.push({ valor, etiqueta: valor.replace(' am', ' a. m.').replace(' pm', ' p. m.') })

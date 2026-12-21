@@ -195,7 +195,9 @@ describe.skipIf(!hayBaseDeDatosReal)('Venta tipo caja (Entrega B)', () => {
     it('la pantalla pregunta si hay Mifact para el local y para delivery', async () => {
       const r = await app.inject({ method: 'GET', url: '/api/dashboard/caja/documentos', headers: { 'x-test-perfiles': 'caja', 'x-test-sede': cedros } })
       expect(r.statusCode).toBe(200)
-      expect(r.json()).toEqual({
+      expect(r.json().horarios).toHaveLength(7)
+      expect(r.json().horarios).toContainEqual({ dia: 0, abre: 630, cierra: 1230 })
+      expect(r.json()).toMatchObject({
         tienda: { ok: false, razonSocial: 'Corporación Hermanos Loarte S.A.C.' },
         delivery: { ok: false, razonSocial: 'Baker Brothers E.I.R.L.' },
       })

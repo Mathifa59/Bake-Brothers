@@ -22,6 +22,17 @@ export function minutosDelDia(horario: string | null | undefined): number | null
   return h * 60 + min
 }
 
+/**
+ * Orden por hora real del día. La base ordena el texto («10:00 am» quedaría antes que «7:30 am»); lo que no tiene hora
+ * o no se entiende va al final.
+ */
+export function compararHoras(a: string | null | undefined, b: string | null | undefined): number {
+  const x = minutosDelDia(a)
+  const y = minutosDelDia(b)
+  if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1
+  return x - y
+}
+
 /** Hora límite de la primera tanda de despacho (mayoristas): lo que sale antes de las 8:00 a. m. */
 export const LIMITE_DESPACHO_TEMPRANO_MIN = 8 * 60
 

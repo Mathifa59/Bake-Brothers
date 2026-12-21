@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { tienePerfil } from '@bakebrothers/domain'
-import { ESTADOS_PEDIDO, puedeTransicionar } from '@bakebrothers/domain'
+import { ESTADOS_PEDIDO, horaDeSalida, puedeTransicionar } from '@bakebrothers/domain'
 import { palabraDeEstado } from '../utils/estadosPedido'
 import { formatoPrecio } from '../utils/formato'
 import { Pill } from './bakeos/ui'
@@ -151,7 +151,7 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
               <span className="text-sm font-semibold">{formatoPrecio(p.total)}</span>
             </div>
             <p className="mt-1 text-xs capitalize text-gris">
-              {p.fecha_entrega} · {p.horario_entrega} · {p.tipo_entrega} · {p.canal}
+              {p.fecha_entrega} · {horaDeSalida(p.horario_entrega) ?? 'Sin hora'} · {p.tipo_entrega} · {p.canal}
               {p.sedes?.nombre ? ` · ${p.sedes.nombre}` : ''}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -189,9 +189,15 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
             </tr>
           </thead>
           <tbody>
-            {pedidos.map((p) => (
+            {pedidos.map((p) => {
+              const hayPago = Boolean(onConfirmarPago && p.estado === 'payment_pending' && p.pago_reportado)
+              const deshacer = puedeDeshacerEntrega(p, perfil)
+              const facturar = mostrarFacturacion(p, perfil)
+              // Las acciones del pedido van juntas y pegadas a su fila (sin línea en medio), no como filas sueltas.
+              const conAcciones = hayPago || deshacer || facturar
+              return (
               <Fragment key={p.numero}>
-              <tr className="border-b border-borde/60 last:border-0">
+              <tr className={conAcciones ? '' : 'border-b border-borde/60 last:border-0'}>
                 <td className="whitespace-nowrap px-4 py-3 font-semibold">
                   <span className="flex items-center gap-2">
                     {p.numero}
@@ -211,35 +217,28 @@ export default function TablaPedidos({ pedidos, guardando, onCambiarEstado, onTo
                   </span>
                 </td>
               </tr>
-              {onConfirmarPago && p.estado === 'payment_pending' && p.pago_reportado && (
+              {conAcciones && (
                 <tr className="border-b border-borde/60 last:border-0">
                   <td colSpan={columnas} className="px-4 pb-3">
-                    <PagoReportado
-                      pedido={p}
-                      guardando={guardando}
-                      bloqueado={estadoBloqueado(p, perfil)}
-                      onConfirmar={onConfirmarPago}
-                      onRechazar={onRechazarPago}
-                    />
-                  </td>
-                </tr>
-              )}
-              {puedeDeshacerEntrega(p, perfil) && (
-                <tr className="border-b border-borde/60 last:border-0">
-                  <td colSpan={columnas} className="px-4 pb-3">
-                    <DeshacerEntrega pedido={p} perfil={perfil} />
-                  </td>
-                </tr>
-              )}
-              {mostrarFacturacion(p, perfil) && (
-                <tr className="border-b border-borde/60 last:border-0">
-                  <td colSpan={columnas} className="px-4 pb-3">
-                    <FacturacionPedido pedido={p} perfil={perfil} />
+                    {hayPago && (
+                      <PagoReportado
+                        pedido={p}
+                        guardando={guardando}
+                        bloqueado={estadoBloqueado(p, perfil)}
+                        onConfirmar={onConfirmarPago}
+                        onRechazar={onRechazarPago}
+                      />
+                    )}
+                    <div className="-mt-2 flex flex-wrap items-start gap-x-2">
+                      {deshacer && <DeshacerEntrega pedido={p} perfil={perfil} />}
+                      {facturar && <FacturacionPedido pedido={p} perfil={perfil} />}
+                    </div>
                   </td>
                 </tr>
               )}
               </Fragment>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>

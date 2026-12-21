@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BadgeDollarSign, ChevronRight, Clock3, FileWarning, Layers, MessageCircleWarning, PackageX } from 'lucide-react'
-import { antiguedadLegible } from '@bakebrothers/domain'
+import { antiguedadLegible, horaDeSalida } from '@bakebrothers/domain'
 import { Cargando, EncabezadoBloque, ErrorCarga, Pill, Tarjeta } from './ui'
 
 const nombreCanal = { whatsapp: 'WhatsApp', facebook: 'Facebook', instagram: 'Instagram' }
@@ -68,7 +68,7 @@ export default function TarjetaAlertas({ alertas, error, ahora }) {
               titulo={`${paraHoy.length} pedido${paraHoy.length > 1 ? 's' : ''} para hoy sin empezar`}
               detalle={paraHoy
                 .slice(0, 3)
-                .map((p) => `${p.numero} · ${p.horario_entrega}`)
+                .map((p) => `${p.numero} · ${horaDeSalida(p.horario_entrega) ?? 'sin hora'}`)
                 .join(' · ')}
               a="/produccion"
               accion="Ir a producción"
@@ -99,7 +99,7 @@ export default function TarjetaAlertas({ alertas, error, ahora }) {
               key={`pagado-${p.numero}`}
               icono={BadgeDollarSign}
               titulo={`Pedido ${p.numero} pagado, sin empezar`}
-              detalle={`Pagado ${antiguedadLegible(p.actualizado_en, ahora)} · entrega ${p.fecha_entrega} ${p.horario_entrega}${p.cliente ? ` · ${p.cliente}` : ''}`}
+              detalle={`Pagado ${antiguedadLegible(p.actualizado_en, ahora)} · entrega ${p.fecha_entrega} ${horaDeSalida(p.horario_entrega) ?? 'sin hora'}${p.cliente ? ` · ${p.cliente}` : ''}`}
               a="/produccion"
               accion="Iniciar"
             />
@@ -109,7 +109,7 @@ export default function TarjetaAlertas({ alertas, error, ahora }) {
               key={`combo-${p.numero}`}
               icono={Layers}
               titulo={`Combo por revisar en ${p.numero}`}
-              detalle={`El bot vendió un combo con sustitución — confirmar antes de preparar · entrega ${p.fecha_entrega} ${p.horario_entrega}`}
+              detalle={`El bot vendió un combo con sustitución — confirmar antes de preparar · entrega ${p.fecha_entrega} ${horaDeSalida(p.horario_entrega) ?? 'sin hora'}`}
               a="/pedidos"
               accion="Abrir pedido"
             />

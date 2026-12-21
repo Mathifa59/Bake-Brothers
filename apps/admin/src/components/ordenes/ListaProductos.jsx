@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { tamanosDeTienda } from '../../utils/ordenes'
 
 /**
  * Agregar productos sueltos a una orden: elige producto, tamaño (si tiene) y cantidad, y se suma a la lista.
+ * Lo elegido sin tocar «Agregar» se avisa con onBorrador ({ linea } o { incompleto: true }) para que la orden lo incluya
+ * y no se pierda.
  * Se usa para los postres del mayorista y para los productos de una orden de Rappi.
  */
-export default function ListaProductos({ productos, lineas, onCambio, titulo, vacio }) {
+export default function ListaProductos({ productos, lineas, onCambio, titulo, vacio, onBorrador }) {
   const [productoId, setProductoId] = useState('')
   const [tamano, setTamano] = useState('')
   const [cantidad, setCantidad] = useState('1')
@@ -14,17 +16,23 @@ export default function ListaProductos({ productos, lineas, onCambio, titulo, va
   const producto = productos.find((p) => p.id === productoId)
   const tamanos = producto ? tamanosDeTienda(producto) : []
 
+  const n = Number(cantidad)
+  const listo = Boolean(producto) && Number.isInteger(n) && n > 0 && (tamanos.length === 0 || Boolean(tamano))
+  const linea = listo ? { productoId: producto.id, nombre: producto.nombre, tamano: tamanos.length > 0 ? tamano : null, cantidad: n } : null
+
+  useEffect(() => {
+    onBorrador?.(linea ? { linea } : producto ? { incompleto: true } : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `linea` se arma con estos mismos valores
+  }, [productoId, tamano, cantidad, listo, onBorrador])
+
   const agregar = () => {
-    const n = Number(cantidad)
-    if (!producto || !Number.isInteger(n) || n <= 0) return
-    if (tamanos.length > 0 && !tamano) return
-    onCambio([...lineas, { productoId: producto.id, nombre: producto.nombre, tamano: tamanos.length > 0 ? tamano : null, cantidad: n }])
+    if (!linea) return
+    onCambio([...lineas, linea])
     setProductoId('')
     setTamano('')
     setCantidad('1')
   }
 
-  const listo = producto && Number(cantidad) > 0 && (tamanos.length === 0 || tamano)
   return (
     <div>
       <h3 className="text-sm font-semibold">{titulo}</h3>
@@ -101,6 +109,11 @@ export default function ListaProductos({ productos, lineas, onCambio, titulo, va
           <Plus size={16} aria-hidden="true" />
           Agregar
         </button>
+        {onBorrador && producto && (
+          <p role="status" className={`col-span-2 text-xs ${listo ? 'text-gris' : 'font-semibold text-acento-oscuro'}`}>
+            {listo ? `Se incluye al registrar: ${n} × ${producto.nombre}${linea.tamano ? ` · ${linea.tamano}` : ''}.` : tamanos.length > 0 && !tamano ? 'Elige el tamaño.' : 'Revisa la cantidad.'}
+          </p>
+        )}
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, Minus, PackageCheck, Plus, Truck, Undo2 } from 'lucide-react'
-import { fechaLimaISO, lineaPendienteDeEntrega, NOMBRE_ESTADO_DESPACHO, sumarDiasISO } from '@bakebrothers/domain'
+import { fechaLimaISO, horaDeSalida, lineaPendienteDeEntrega, NOMBRE_ESTADO_DESPACHO, sumarDiasISO } from '@bakebrothers/domain'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { useAhora, useDatosVivos } from '../lib/datos'
@@ -280,7 +280,7 @@ function TarjetaDespacho({ pedido, hoy, abierto, onAbrir, esAdmin, mostrarSede, 
             {pedido.fechaEntrega !== hoy && <Pill>Del {fechaCorta(pedido.fechaEntrega)}</Pill>}
           </div>
           <p className="mt-0.5 truncate text-[13px] text-gris">
-            {pedido.hora ?? 'Sin hora'} · {pedido.tipoEntrega === 'tienda' ? 'Recojo' : 'Delivery'}
+            {horaDeSalida(pedido.hora) ?? 'Sin hora'} · {pedido.tipoEntrega === 'tienda' ? 'Recojo' : 'Delivery'}
             {pedido.cliente ? ` · ${pedido.cliente}` : ''}
             {mostrarSede && pedido.sede ? ` · ${pedido.sede}` : ''}
           </p>

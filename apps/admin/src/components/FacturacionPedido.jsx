@@ -202,7 +202,7 @@ export default function FacturacionPedido({ pedido, perfil }) {
   const cantidad = datos?.comprobantes.length
 
   return (
-    <div className="mt-2 w-full">
+    <div className={`mt-2 ${abierto ? 'w-full' : ''}`}>
       <button
         type="button"
         onClick={() => setAbierto((a) => !a)}

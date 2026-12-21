@@ -8,6 +8,7 @@ import { cobraSoloConCajaAbierta } from './dashboardCaja.js'
 import { cobrarPedido } from '../services/cobrosPedido.js'
 import { ComprobanteError, emitirComprobante, guardarDatosFacturacion, reintentarEnvio, type Comprobante } from '../services/comprobantes.js'
 import { exigirPerfil, verificarJwtOperador, veTodosLosLocalesEn } from '../auth/verificarJwtOperador.js'
+import { horariosDeSede } from '../repositories/horariosRepo.js'
 import { avisarAlEquipo } from '../services/avisos.js'
 import { crearPedidoDashboard, type ItemPedidoDashboardInput } from '../services/crearPedidoDashboard.js'
 import { generarComprobantePdf, generarTicketPdf } from '../services/comprobantePdf.js'
@@ -311,8 +312,13 @@ export function dashboardOrdersRoutes(app: FastifyInstance) {
   app.get('/api/dashboard/caja/documentos', { preHandler: puedeArmarPedidos }, async (req) => {
     const q = z.object({ sedeId: z.string().uuid().optional() }).parse(req.query)
     const sedeId = veTodosLosLocalesEn(req.operador!, 'nuevo_pedido') ? (q.sedeId ?? null) : req.operador!.sedeId
-    const [tienda, delivery] = await Promise.all([mifactConfigurado(sedeId, 'tienda'), mifactConfigurado(sedeId, 'delivery')])
-    return { tienda, delivery }
+    const [tienda, delivery, horarios] = await Promise.all([
+      mifactConfigurado(sedeId, 'tienda'),
+      mifactConfigurado(sedeId, 'delivery'),
+      // El horario del local, para que el recojo solo ofrezca horas en que está abierto.
+      sedeId ? horariosDeSede(pool, sedeId) : [],
+    ])
+    return { tienda, delivery, horarios }
   })
 
   // «Comprobante pendiente · Reintentar»: vuelve a emitir (o reintenta el envío que quedó pendiente) desde la venta.

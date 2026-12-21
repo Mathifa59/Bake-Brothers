@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { veTodosLosLocales } from '@bakebrothers/domain'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Plus } from 'lucide-react'
-import { CORTE_HORA, CORTE_MINUTO, CORTE_TEXTO, estadoEquipo, evaluarCorteOrden, fechaLimaISO, sumarDiasISO } from '@bakebrothers/domain'
+import { CORTE_HORA, CORTE_MINUTO, CORTE_TEXTO, compararHoras, estadoEquipo, evaluarCorteOrden, fechaLimaISO, horaDeSalida, sumarDiasISO } from '@bakebrothers/domain'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { actualizarEstadoPedido, traerTodo, useAhora, useDatosVivos } from '../lib/datos'
@@ -50,7 +50,7 @@ const TONO_ESTADO = { Confirmado: 'neutro', 'En preparación': 'prioridad', List
  * («Todos» = sin filtro). Las anuladas se muestran atenuadas (la hoja no las imprime).
  */
 async function cargarOrdenes(fecha, sedeId) {
-  return traerTodo(() => {
+  const ordenes = await traerTodo(() => {
     let q = supabase
       .from('orders')
       .select(
@@ -63,6 +63,7 @@ async function cargarOrdenes(fecha, sedeId) {
     if (sedeId) q = q.eq('sede_id', sedeId)
     return q.order('horario_entrega', { ascending: true })
   })
+  return ordenes.sort((a, b) => compararHoras(a.horario_entrega, b.horario_entrega))
 }
 
 async function cargarCatalogo() {
@@ -181,7 +182,7 @@ function TarjetaOrden({ orden, onAnular, anulando, cobrado, onCobrada }) {
             {orden.canal === 'rappi' ? `Rappi ${orden.referencia_externa ?? ''}` : (orden.customers?.nombre ?? 'Cliente')}
           </p>
           <p className="text-xs text-gris">
-            {orden.numero} · {orden.horario_entrega}
+            {orden.numero} · {horaDeSalida(orden.horario_entrega) ?? 'Sin hora'}
             {orden.sedes?.nombre ? ` · ${orden.sedes.nombre}` : ''}
           </p>
         </div>

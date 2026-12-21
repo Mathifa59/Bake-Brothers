@@ -248,7 +248,7 @@ export {
 } from './hojasImpresas.js'
 export { entidadDeCobro, NOMBRE_ENTIDAD_COBRO, type EntidadCobro } from './cobros.js'
 export { puedeRecibirEnvioMasivo, PREGUNTA_PROMOCIONES, type ClienteParaEnvioMasivo } from './consentimientoMarketing.js'
-export { minutosDelDia, saleAntesDeLas8, horaCanonica, LIMITE_DESPACHO_TEMPRANO_MIN } from './horaPedido.js'
+export { compararHoras, minutosDelDia, saleAntesDeLas8, horaCanonica, LIMITE_DESPACHO_TEMPRANO_MIN } from './horaPedido.js'
 export {
   AREAS_PRODUCCION,
   nombreDeArea,

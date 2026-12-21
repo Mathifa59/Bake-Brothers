@@ -15,19 +15,27 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
   const [referencia, setReferencia] = useState('')
   const [hora, setHora] = useState('')
   const [lineas, setLineas] = useState([])
+  const [borrador, setBorrador] = useState(null) // elegido sin tocar «Agregar»
   const [total, setTotal] = useState('')
   const [nota, setNota] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
   const [hecho, setHecho] = useState(null)
 
-  const pendiente = !hecho && Boolean(referencia.trim() || lineas.length > 0 || String(total).trim() || nota.trim())
+  const pendiente = !hecho && Boolean(referencia.trim() || lineas.length > 0 || borrador || String(total).trim() || nota.trim())
   useEffect(() => {
     onPendiente?.(pendiente)
   }, [pendiente, onPendiente])
 
   const totalNum = Number(String(total).replace(',', '.'))
-  const listo = referencia.trim() && lineas.length > 0 && Number.isFinite(totalNum) && totalNum > 0
+  const lineasFinales = borrador?.linea ? [...lineas, borrador.linea] : lineas
+  const falta = [
+    !referencia.trim() && 'el n.º de orden',
+    borrador?.incompleto ? 'completar el producto elegido' : lineasFinales.length === 0 && 'un producto',
+    !(Number.isFinite(totalNum) && totalNum > 0) && 'el total',
+  ].filter(Boolean)
+  const listo = falta.length === 0
+  const unidades = lineasFinales.reduce((s, l) => s + l.cantidad, 0)
 
   const enviar = async (e) => {
     e.preventDefault()
@@ -40,7 +48,7 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
         ...(sedeId ? { sedeId } : {}),
         fechaEntrega: fecha,
         hora: hora.trim() || null,
-        items: lineas.map((l) => ({ productoId: l.productoId, tamano: l.tamano, cantidad: l.cantidad })),
+        items: lineasFinales.map((l) => ({ productoId: l.productoId, tamano: l.tamano, cantidad: l.cantidad })),
         total: totalNum,
         nota: nota.trim() || null,
       })
@@ -116,6 +124,7 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
         productos={productos}
         lineas={lineas}
         onCambio={setLineas}
+        onBorrador={setBorrador}
       />
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,14rem)_minmax(0,28rem)]">
@@ -154,7 +163,7 @@ export default function FormRappi({ productos, fecha, corte, onRegistrada, sedeI
       <BarraRegistrar
         deshabilitado={!listo || enviando}
         texto={enviando ? 'Registrando…' : 'Registrar orden de Rappi'}
-        resumen={listo ? `Orden ${referencia.trim()} · S/ ${totalNum.toFixed(2)}` : 'Falta el n.º de orden, un producto y el total.'}
+        resumen={listo ? `Orden ${referencia.trim()} · ${unidades} ${unidades === 1 ? 'producto' : 'productos'} · S/ ${totalNum.toFixed(2)}` : `Falta ${falta.join(', ')}.`}
         destino={destino}
       />
     </form>

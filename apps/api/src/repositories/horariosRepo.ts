@@ -11,7 +11,7 @@ const aHorarioDia = (r: { dia_semana: number; abre: string; cierra: string }): H
   cierra: minutosDeTime(r.cierra),
 })
 
-export async function horariosDeSede(client: pg.PoolClient, sedeId: string): Promise<HorarioDia[]> {
+export async function horariosDeSede(client: Pick<pg.PoolClient, 'query'>, sedeId: string): Promise<HorarioDia[]> {
   const { rows } = await client.query(`select dia_semana, abre::text as abre, cierra::text as cierra from sedes_horarios where sede_id = $1`, [sedeId])
   return rows.map(aHorarioDia)
 }

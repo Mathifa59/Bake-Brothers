@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { CheckCircle2, ChevronRight, FileText, Printer, RotateCcw, TriangleAlert, X } from 'lucide-react'
-import { fechaLimaISO, mismoTelefono, normalizarTelefono, ultimos9, veTodosLosLocales } from '@bakebrothers/domain'
+import { fechaLimaISO, mismoTelefono, normalizarTelefono, ultimos9, veTodosLosLocales, validarHoraDeRecojo } from '@bakebrothers/domain'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { abrirPdfAutenticado, buscarClientes, crearPedidoDashboard, documentosDeCaja, reintentarComprobanteDeVenta } from '../lib/apiClient'
@@ -319,6 +319,12 @@ export default function NuevoPedido() {
       if (v.cliente.telefono.trim() && !normalizarTelefono(v.cliente.telefono)) return 'El teléfono no es válido'
     }
     if (v.entrega !== 'ahora' && (!v.fecha || !v.hora)) return 'Elige el día y la hora'
+    if (v.entrega === 'recojo' && docsCfg?.horarios?.length) {
+      const r = validarHoraDeRecojo({ horarios: docsCfg.horarios, fechaISO: v.fecha, hora: v.hora, ahora: new Date() })
+      if (r.motivo === 'LOCAL_CERRADO') return 'El local no abre ese día'
+      if (r.motivo === 'HORA_PASADA') return 'Esa hora ya pasó: elige otra'
+      if (r.motivo === 'FUERA_DE_HORARIO') return `A esa hora el local está cerrado (${r.abre} a ${r.cierra})`
+    }
     if (v.entrega === 'delivery') {
       if (!v.direccion.trim() || !v.distrito.trim()) return 'Falta la dirección y el distrito'
       if (!telefonoCliente) return 'Un delivery necesita el teléfono del cliente'
@@ -337,7 +343,7 @@ export default function NuevoPedido() {
     }
     if (v.documento === 'boleta' && total > 700 && v.dni.length !== 8) return 'Sobre S/ 700 la boleta necesita DNI'
     return null
-  }, [lineas, eligeLocal, sedeId, v, telefonoCliente, destinos, total])
+  }, [lineas, eligeLocal, sedeId, v, telefonoCliente, destinos, total, docsCfg])
 
   const registrar = useCallback(async () => {
     if (falta || enviando) return
@@ -435,7 +441,7 @@ export default function NuevoPedido() {
 
   const ticket = (opciones) => (
     <TicketCaja
-      v={{ ...v, hoy }}
+      v={{ ...v, hoy, horarios: docsCfg?.horarios }}
       set={set}
       lineas={lineasConStock}
       onCantidad={cambiarCantidad}

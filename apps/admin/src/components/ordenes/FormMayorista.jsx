@@ -24,6 +24,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
   const [tamano, setTamano] = useState('Mediana')
   const [cant, setCant] = useState({})
   const [lineasPostres, setLineasPostres] = useState([])
+  const [borrador, setBorrador] = useState(null) // postre elegido sin tocar «Agregar»
   const [nota, setNota] = useState('')
   // Lo que se cargó con «Repetir pedido habitual»: lo que cambie respecto a esto se marca en otro color.
   const [base, setBase] = useState(null)
@@ -44,9 +45,10 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
     return por
   }, [cant])
   const total = resumen.Mediana + resumen.Grande
+  const postresFinales = borrador?.linea ? [...lineasPostres, borrador.linea] : lineasPostres
 
   // Órdenes avisa antes de salir de la pantalla si hay una orden a medio llenar (cambiar de fecha o pestaña ya no la borra).
-  const pendiente = !hecho && Boolean(clienteId || nombreNuevo.trim() || total > 0 || lineasPostres.length > 0 || nota.trim())
+  const pendiente = !hecho && Boolean(clienteId || nombreNuevo.trim() || total > 0 || lineasPostres.length > 0 || borrador || nota.trim())
   useEffect(() => {
     onPendiente?.(pendiente)
   }, [pendiente, onPendiente])
@@ -91,7 +93,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
   const totalManual = totalTexto.trim() ? Number(totalTexto.replace(',', '.')) : null
   const totalValido = totalManual === null || (Number.isFinite(totalManual) && totalManual > 0)
   const listo =
-    clienteId && (clienteId !== 'nuevo' || nombreNuevo.trim()) && hora.trim() && (total > 0 || lineasPostres.length > 0) && totalValido && (!pagado || totalManual !== null)
+    clienteId && (clienteId !== 'nuevo' || nombreNuevo.trim()) && hora.trim() && (total > 0 || postresFinales.length > 0) && !borrador?.incompleto && totalValido && (!pagado || totalManual !== null)
   const cambio = (k) => base && (cant[k] ?? 0) !== (base.cant[k] ?? 0)
 
   const enviar = async (e) => {
@@ -112,7 +114,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         fechaEntrega: fecha,
         hora: hora.trim(),
         empanadas: empanadasOrden,
-        postres: lineasPostres.map((l) => ({ productoId: l.productoId, tamano: l.tamano, cantidad: l.cantidad })),
+        postres: postresFinales.map((l) => ({ productoId: l.productoId, tamano: l.tamano, cantidad: l.cantidad })),
         nota: nota.trim() || null,
         ...(totalManual !== null ? { total: totalManual } : {}),
         ...(pagado && totalManual !== null ? { cobro: { medio } } : {}),
@@ -283,6 +285,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         productos={postres}
         lineas={lineasPostres}
         onCambio={setLineasPostres}
+        onBorrador={setBorrador}
       />
 
       <div className="rounded-2xl border border-borde bg-hueso p-3.5">
@@ -360,7 +363,7 @@ export default function FormMayorista({ empanadas, postres, mayoristas, fecha, c
         deshabilitado={!listo || enviando}
         texto={enviando ? 'Registrando…' : 'Registrar orden'}
         destino={destino}
-        resumen={total > 0 || lineasPostres.length > 0 ? `${total > 0 ? `${total} ${total === 1 ? 'empanada' : 'empanadas'}` : ''}${total > 0 && lineasPostres.length > 0 ? ' · ' : ''}${lineasPostres.length > 0 ? `${lineasPostres.length} postre(s)` : ''} · ${totalManual ? `S/ ${totalManual.toFixed(2)}${pagado ? ' pagado' : ''}` : 'total por cotizar'}` : 'El total queda por cotizar.'}
+        resumen={total > 0 || postresFinales.length > 0 ? `${total > 0 ? `${total} ${total === 1 ? 'empanada' : 'empanadas'}` : ''}${total > 0 && postresFinales.length > 0 ? ' · ' : ''}${postresFinales.length > 0 ? `${postresFinales.length} postre(s)` : ''} · ${totalManual ? `S/ ${totalManual.toFixed(2)}${pagado ? ' pagado' : ''}` : 'total por cotizar'}` : 'El total queda por cotizar.'}
       />
     </form>
   )
