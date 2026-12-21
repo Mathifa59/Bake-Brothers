@@ -5,7 +5,7 @@
 **Para qué sirve este archivo:** que una sesión nueva de Claude (otro chat, otro equipo) tenga TODO el contexto de lo trabajado y sepa exactamente qué falta, sin depender de la conversación anterior. Se lee en este orden:
 
 1. Este archivo (visión completa y pendientes).
-2. `CLAUDE.md` (raíz del repo): el registro detallado, cronológico y muy largo de cada decisión, bug y verificación. Es la fuente de verdad fina; úsalo para buscar el detalle de un tema concreto (con Grep), no hace falta leerlo entero.
+2. `CLAUDE.md` (raíz del repo): reglas vigentes y estado actual. El registro detallado de cada decisión y bug está en `docs/historia-del-proyecto.md` (buscar con Grep, no leer entero).
 3. `docs/estado-del-proyecto-2026-11-26.md`: resumen del último tramo y cómo seguir desde otro dispositivo.
 4. `docs/migracion-numero.md`: plan de la migración del número de WhatsApp (la prioridad siguiente).
 
@@ -31,7 +31,7 @@ Tres piezas, un monorepo:
 
 **Dominios vigentes:** landing `www.bakebrothers.pe` (y `bakebrothers.pe`, `bake-brothers.com`, `www.bake-brothers.com` redirigen ahí con 308); panel `dashboard.bakebrothers.pe` (`dashboard.bake-brothers.com` y `bake-brothers-admin.vercel.app` redirigen con 307); API `api.bake-brothers.com`.
 
-## 2. Estado de producción hoy (2 de diciembre de 2026)
+## 2. Estado de producción al 2 de diciembre de 2026 (lo actual está en `CLAUDE.md`, sección 6)
 
 - `main` = `f0cad4a`. La API corre **`65f8485`** (`GET https://api.bake-brothers.com/health`); el último commit solo toca un script y documentación, así que no hace falta Redeploy. **No hay nada sin mergear ni sin desplegar.** Excepción a propósito: la rama `feature/respuestas-automaticas-instagram` (migración 0052) sigue sin mergear.
 - Supabase real: migraciones **0001→0051 y 0053→0059** aplicadas (0052 es de la rama de Instagram; **0060 en espera**).
@@ -58,7 +58,7 @@ Tres piezas, un monorepo:
 - **Recojo:** se paga en la tienda («Canceló en tienda»); el bot no ofrece pago adelantado (si el cliente lo pide: Santa Marina da `DATOS_PAGO`; Cedros se deriva a una persona). Tarjeta/Izipay: lo genera una persona.
 - **Catering: siempre una persona** (el bot consulta el semáforo solo para dejar contexto). **Mayoristas:** el bot no cotiza ni toma pedidos; los deriva al +51 986 639 228. Precios válidos = los de Cedros, iguales en los dos locales; no se usan precios de Mifact.
 - **Corte:** pedidos para mañana hasta las **11:00 p. m.** (todos); después, pasado mañana. «Para hoy»: el bot sí crea el pedido si hay stock, la hora cae dentro del horario del local y no es un producto solo por encargo; si no puede validarse, escala a una persona con resumen. Personas atienden WhatsApp: lunes a sábado 8:00 a. m.–8:30 p. m., domingo 10:00 a. m.–8:30 p. m.
-- **Horarios** de los locales: única fuente = tabla `sedes_horarios`; la web y el JSON-LD se regeneran con `pnpm --filter @bakebrothers/api horarios:web` (pasos exactos en `CLAUDE.md`, «Cómo cambiar un horario»).
+- **Horarios** de los locales: única fuente = tabla `sedes_horarios`; la web y el JSON-LD se regeneran con `pnpm --filter @bakebrothers/api horarios:web` (pasos exactos en `docs/historia-del-proyecto.md`, «Cómo cambiar un horario»).
 - **Pago en Nuevo pedido:** sin «Pagado» el pedido nace Confirmado y `contraentrega`; con «Pagado» se exige medio (Yape, Plin, transferencia, tarjeta, efectivo).
 - **Lo agotado no se vende:** una sola regla en `packages/domain/src/disponibilidadSede.ts`; la venta NO descuenta el conteo; el bot dice «se nos agotó en <local>» y ofrece el otro.
 - **Consentimiento de marketing:** el bot lo pide una vez, tras registrar un pedido; solo `acepta_marketing = true` puede recibir envíos masivos (`puedeRecibirEnvioMasivo`). Los 6,190 contactos importados y los 135 «por revisar» están en NULL: ningún envío masivo hasta que acepten. Hoy no existe ningún envío masivo.
@@ -110,7 +110,7 @@ Tres piezas, un monorepo:
 **A.4 Cuentas del equipo**
 - [ ] **Crear las 6 cuentas desde Equipo:** Sara (Administración, `sara.leon@bakebrothers.pe`, confirma pagos); `caja.santamarina`, `caja.cedros`, `venta.digital`, `empaque.cedros` y `pasteleria.cedros` (usuario y contraseña, sin correo).
 - [ ] Marcar **Encargado** a las dos cajas.
-- [ ] **Borrar «Prueba Cedros»** (SQL en `CLAUDE.md`, «Cuenta de empleado de PRUEBA») y sacar a `adminalameda` y `adminsantamaria` de `empleado_temporal`.
+- [ ] **Borrar «Prueba Cedros»** (SQL en `docs/historia-del-proyecto.md`, «Cuenta de empleado de PRUEBA») y sacar a `adminalameda` y `adminsantamaria` de `empleado_temporal`.
 - [ ] Que **cada persona entre desde su celular, instale el panel y active los avisos.**
 - [ ] Quitar `http://localhost:5174/**` de las Redirect URLs de Supabase Auth, si sigue ahí.
 
@@ -128,7 +128,7 @@ Paso a paso en `docs/encendido-bot.md`.
 Se cargan en Unidades → Precios (solo Administración). Mientras falten, el reporte muestra esas líneas como «sin precio»; no se rompe nada.
 
 ### D. Mifact — no bloquea
-- [ ] **BB-2501:** esperar a Mifact (segundo nivel); no reenviar ni anular. Cuando avisen, verificar en la base, solo lectura, que quede `aceptado` / 102.
+- [ ] **BB-2501: RECHAZADA (104) desde el 2-dic, sin motivo de SUNAT.** Preguntar el motivo a Mifact antes de volver a emitir.
 - [ ] **Anexo de Santa Marina:** lo saca el cliente del portal SOL de SUNAT → variable `MIFACT_BAKER_BROTHERS_CODIGO_ANEXO_SANTA_MARINA`.
 - [ ] **Plantilla de PDF:** ambas empresas usan la de Hermanos Loarte; verificarlo con el primer PDF de Baker Brothers.
 - [ ] **Archivo de productos de Santa Marina** (portal de Mifact) → con él se escribe la **migración 0060** (códigos de Mifact por empresa; necesita OK antes de la base real).
@@ -174,7 +174,8 @@ Se cargan en Unidades → Precios (solo Administración). Mientras falten, el re
 
 | Archivo | Para qué |
 |---|---|
-| `CLAUDE.md` | Registro detallado de todo (decisiones, bugs, verificaciones, SQL de apoyo). Buscar con Grep por tema. |
+| `CLAUDE.md` | Reglas vigentes y estado actual (corto). |
+| `docs/historia-del-proyecto.md` | Registro detallado de todo (decisiones, bugs, verificaciones, SQL de apoyo). Buscar con Grep por tema. |
 | `docs/CONTEXTO-Y-PENDIENTES.md` | Este archivo: visión completa + pendientes. |
 | `docs/estado-del-proyecto-2026-11-26.md` | Resumen del último tramo y traspaso a otro dispositivo. |
 | `docs/migracion-numero.md` | Plan paso a paso de la migración del número de WhatsApp (portafolio nuevo, caso del portafolio hackeado, plan B, vuelta atrás). |
