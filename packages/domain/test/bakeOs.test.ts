@@ -345,6 +345,8 @@ describe('alerta: comprobantes sin respuesta de Mifact/SUNAT', () => {
       ],
     })
     expect(a.comprobantesSinRespuesta.map((x) => x.id).sort()).toEqual(['a', 'b', 'c'])
+    expect(a.comprobantesRechazados.map((x) => x.id)).toEqual(['e'])
+    expect(a.total).toBe(4)
   })
 
   it('el más antiguo primero, suman al total con las demás alertas, y sin datos de comprobantes no pasa nada', () => {
