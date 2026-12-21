@@ -1,5 +1,6 @@
 import { Minus, Plus, Trash2, UserRound, X } from 'lucide-react'
 import SelectorHora from '../ordenes/SelectorHora'
+import { minutosAhoraLima } from '../../utils/ordenes'
 
 const soles = (n) => `S/ ${Number(n).toFixed(2)}`
 
@@ -73,6 +74,11 @@ export default function TicketCaja({ v, set, lineas, onCantidad, onQuitar, total
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-tinta">{l.nombre}</p>
                 <p className="text-xs text-gris">{l.precio === null ? 'por cotizar' : `${soles(l.precio)} c/u`}</p>
+                {l.quedan != null && l.cantidad > l.quedan && (
+                  <p className="text-xs font-semibold text-amber-800">
+                    {l.quedan === 0 ? 'Sin stock registrado' : `Solo quedan ${l.quedan}`} · faltarán {l.cantidad - l.quedan}
+                  </p>
+                )}
               </div>
               <div className="flex items-center rounded-full ring-1 ring-borde">
                 <button type="button" aria-label={`Quitar uno de ${l.nombre}`} onClick={() => (l.cantidad > 1 ? onCantidad(l.key, l.cantidad - 1) : onQuitar(l.key))} className="grid h-8 w-8 place-items-center rounded-full text-tinta hover:bg-hueso">
@@ -181,7 +187,13 @@ export default function TicketCaja({ v, set, lineas, onCantidad, onQuitar, total
               <input type="date" value={v.fecha} min={v.hoy} onChange={(e) => set.fecha(e.target.value)} className={claseInput} />
             </Campo>
             <Campo etiqueta="Hora">
-              <SelectorHora value={v.hora} onChange={set.hora} vacio="Elegir…" className="h-11 bg-white" />
+              <SelectorHora
+                value={v.hora}
+                onChange={set.hora}
+                vacio="Elegir…"
+                className="h-11 bg-white"
+                desdeMin={v.fecha === v.hoy ? minutosAhoraLima() : null}
+              />
             </Campo>
           </div>
         )}

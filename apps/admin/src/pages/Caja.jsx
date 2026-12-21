@@ -120,12 +120,20 @@ function AbrirCaja({ estado, local, responsable, onAbierta, sedeId }) {
 }
 
 // ——————————————————————————————————————————————— ingreso / egreso ————
-function MovimientoForm({ tipo, sedeId, onListo, onCancelar }) {
+function MovimientoForm({ tipo, sedeId, efectivoEnCaja, onListo, onCancelar }) {
   const [monto, setMonto] = useState('')
   const [motivo, setMotivo] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
+  // Un egreso mayor al efectivo de la caja la deja en negativo: casi siempre es un error de tipeo. Se avisa y pide un
+  // segundo toque (no se bloquea: puede que el efectivo inicial se haya anotado mal).
+  const [confirmaNegativo, setConfirmaNegativo] = useState(false)
+  const dejaNegativo = tipo === 'egreso' && Number(monto) > (efectivoEnCaja ?? Infinity) + 0.005
   const guardar = async () => {
+    if (dejaNegativo && !confirmaNegativo) {
+      setConfirmaNegativo(true)
+      return
+    }
     setEnviando(true)
     setError(null)
     try {
@@ -140,7 +148,15 @@ function MovimientoForm({ tipo, sedeId, onListo, onCancelar }) {
   return (
     <div className="space-y-2.5 rounded-2xl border border-borde bg-crema/60 p-3">
       <p className="text-sm font-semibold">{tipo === 'ingreso' ? 'Ingreso de efectivo' : 'Egreso de efectivo'}</p>
-      <Monto id={`mov-${tipo}`} valor={monto} onCambio={setMonto} autoFocus />
+      <Monto
+        id={`mov-${tipo}`}
+        valor={monto}
+        onCambio={(v) => {
+          setMonto(v)
+          setConfirmaNegativo(false)
+        }}
+        autoFocus
+      />
       <input
         value={motivo}
         onChange={(e) => setMotivo(e.target.value)}
@@ -148,15 +164,21 @@ function MovimientoForm({ tipo, sedeId, onListo, onCancelar }) {
         aria-label="Motivo"
         className="h-11 w-full rounded-xl border border-borde bg-hueso px-3 text-sm outline-none focus:border-acento"
       />
+      {dejaNegativo && (
+        <p role={confirmaNegativo ? 'alert' : undefined} className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+          En caja hay {soles(efectivoEnCaja)}: este egreso la deja en {soles(efectivoEnCaja - Number(monto))}. Revisa el monto.
+          {confirmaNegativo && <span className="mt-1 block font-semibold">Toca de nuevo para registrarlo igual.</span>}
+        </p>
+      )}
       {error && <p className="text-sm text-red-700">{error}</p>}
       <div className="flex gap-2">
         <button
           type="button"
           disabled={enviando || !(Number(monto) > 0) || motivo.trim().length < 3}
           onClick={guardar}
-          className="h-11 flex-1 rounded-xl bg-tinta text-sm font-semibold text-white disabled:opacity-40"
+          className={`h-11 flex-1 rounded-xl text-sm font-semibold text-white disabled:opacity-40 ${confirmaNegativo ? 'bg-amber-700' : 'bg-tinta'}`}
         >
-          {enviando ? 'Guardando…' : 'Registrar'}
+          {enviando ? 'Guardando…' : confirmaNegativo ? 'Registrar igual' : 'Registrar'}
         </button>
         <button type="button" onClick={onCancelar} className="h-11 rounded-xl border border-borde px-4 text-sm text-gris">
           Cancelar
@@ -400,6 +422,7 @@ function TurnoAbierto({ turno, sedeId, onCambio, onArqueo }) {
             <MovimientoForm
               tipo={form}
               sedeId={sedeId}
+              efectivoEnCaja={esperadoEfectivo}
               onCancelar={() => setForm(null)}
               onListo={() => {
                 setForm(null)

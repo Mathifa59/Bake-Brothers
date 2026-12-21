@@ -88,6 +88,8 @@ export default function NuevoPedido() {
 
   // Stock del local (para marcar lo agotado y cuánto queda donde se lleva conteo).
   const [stock, setStock] = useState([])
+  // Sube después de cada venta para volver a leer el stock: si no, «quedan N» seguía mostrando lo de antes de vender.
+  const [versionStock, setVersionStock] = useState(0)
   useEffect(() => {
     if (!sedeId) return setStock([])
     let vivo = true
@@ -100,7 +102,7 @@ export default function NuevoPedido() {
     return () => {
       vivo = false
     }
-  }, [sedeId])
+  }, [sedeId, versionStock])
   const filaStock = useCallback(
     (productId, sizeId) => {
       const propia = stock.find((s) => s.product_id === productId && (s.product_size_id ?? null) === (sizeId ?? null))
@@ -118,6 +120,7 @@ export default function NuevoPedido() {
     },
     [filaStock]
   )
+
 
   // ——————————————————————————————————————————————————————— estado ————
   const [v, setV] = useState(() => estadoInicial(hoy, { fecha: fechaDeOrdenes, telefono: telefonoDeLaConversacion }))
@@ -216,6 +219,17 @@ export default function NuevoPedido() {
   const cambiarCantidad = (key, cantidad) => setLineas((prev) => prev.map((l) => (l.key === key ? { ...l, cantidad: Math.max(1, Math.min(999, cantidad)) } : l)))
   const quitar = (key) => setLineas((prev) => prev.filter((l) => l.key !== key))
   const total = lineas.reduce((s, l) => s + (l.precio ?? 0) * l.cantidad, 0)
+  // Lo que queda en el local para cada línea que sale ahora (solo donde se lleva conteo): el ticket avisa si se pide más.
+  // No bloquea: en el mostrador el producto está en la mano; lo que falte queda como faltante para el cierre.
+  const lineasConStock = useMemo(
+    () =>
+      lineas.map((l) => {
+        if (v.entrega !== 'ahora' || !l.stockDe) return l
+        const st = estadoStock(l.stockDe.productId, l.stockDe.sizeId)
+        return { ...l, quedan: st.agotado ? 0 : st.quedan }
+      }),
+    [lineas, v.entrega, estadoStock]
+  )
 
   // ———————————————————————————————————————————————— tarjetas del catálogo ————
   const [busqueda, setBusqueda] = useState('')
@@ -276,6 +290,7 @@ export default function NuevoPedido() {
         tarjeta: t.clave,
         tipo: 'producto',
         productoId: t.producto.slug,
+        stockDe: { productId: t.producto.id, sizeId: tam?.id ?? null },
         tamano: tam?.tamano ?? null,
         nombre: t.nombre + (tam ? ` (${tam.tamano})` : ''),
         precio: tam ? Number(tam.precio) : t.precio,
@@ -284,7 +299,7 @@ export default function NuevoPedido() {
     [agregar]
   )
   const elegirTamano = (t, tam) => {
-    agregar({ clave: `${t.clave}:${tam.id}`, tarjeta: t.clave, tipo: 'producto', productoId: t.producto.slug, tamano: tam.tamano, nombre: `${t.nombre} (${tam.tamano})`, precio: Number(tam.precio) })
+    agregar({ clave: `${t.clave}:${tam.id}`, tarjeta: t.clave, tipo: 'producto', productoId: t.producto.slug, stockDe: { productId: t.producto.id, sizeId: tam.id }, tamano: tam.tamano, nombre: `${t.nombre} (${tam.tamano})`, precio: Number(tam.precio) })
     setEligiendoTamano(null)
   }
 
@@ -376,6 +391,7 @@ export default function NuevoPedido() {
   }, [falta, enviando, v, lineas, hoy, eligeLocal, sedeId])
 
   const nuevaVenta = () => {
+    setVersionStock((n) => n + 1)
     setResultado(null)
     setLineas([])
     setError(null)
@@ -421,7 +437,7 @@ export default function NuevoPedido() {
     <TicketCaja
       v={{ ...v, hoy }}
       set={set}
-      lineas={lineas}
+      lineas={lineasConStock}
       onCantidad={cambiarCantidad}
       onQuitar={quitar}
       total={total}
@@ -624,7 +640,7 @@ function ResultadoVenta({ r, onNueva, rutaVolver }) {
     <div className="mx-auto max-w-md py-6">
       <div className="rounded-3xl border border-borde/70 bg-white p-6 text-center shadow-[0_8px_30px_-12px_rgba(34,33,29,0.25)]">
         <CheckCircle2 size={44} className="mx-auto text-ok" aria-hidden />
-        <p className="mt-2 text-xl font-bold">{r.tipoPedido === 'canje' ? 'Canje' : 'Venta'} {r.numero}</p>
+        <p className="mt-2 text-xl font-bold">{r.tipoPedido === 'canje' ? 'Canje' : r.estado === 'delivered' ? 'Venta' : 'Pedido'} {r.numero}</p>
         <p className="mt-1 text-sm text-gris">
           {ESTADO_TEXTO[r.estado] ?? r.estado} · {r.tipoPedido === 'canje' ? 'sin cobro' : soles(r.total)}
         </p>

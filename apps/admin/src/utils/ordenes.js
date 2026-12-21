@@ -63,9 +63,10 @@ function textoDeMinutos(min) {
 }
 
 /** Las horas del selector, de 15 en 15 minutos: { valor: '7:30 am', etiqueta: '7:30 a. m.' }. */
-export function opcionesDeHora() {
+export function opcionesDeHora(desdeMin = null) {
   const lista = []
   for (let min = PRIMERA_HORA_MIN; min <= ULTIMA_HORA_MIN; min += PASO_MIN) {
+    if (desdeMin !== null && min < desdeMin) continue
     const valor = textoDeMinutos(min)
     lista.push({ valor, etiqueta: valor.replace(' am', ' a. m.').replace(' pm', ' p. m.') })
   }
@@ -119,4 +120,12 @@ export function diaConFecha(iso) {
 export function textoRegistrandoPara(fechaISO, nombreLocal) {
   if (!fechaISO) return 'Elige la fecha de entrega'
   return `Registrando para el ${diaConFecha(fechaISO)} · ${nombreLocal ?? 'sin local (se asigna después)'}`
+}
+
+/** Minutos del día en hora de Lima (no la del dispositivo): para no ofrecer horas que ya pasaron. */
+export function minutosAhoraLima(ahora = new Date()) {
+  const partes = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(ahora)
+  const h = Number(partes.find((p) => p.type === 'hour')?.value ?? 0) % 24
+  const m = Number(partes.find((p) => p.type === 'minute')?.value ?? 0)
+  return h * 60 + m
 }

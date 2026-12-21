@@ -125,7 +125,14 @@ function Entrega({ pedido, onListo }) {
   const total = pendientes.reduce((n, l) => n + lineaPendienteDeEntrega(l), 0)
   const ahora = pendientes.reduce((n, l) => n + (cant[l.id] ?? 0), 0)
   const quedan = pendientes.filter((l) => (cant[l.id] ?? 0) < lineaPendienteDeEntrega(l))
+  // Falta cobrar: se avisa y la entrega pide un segundo toque, para que nadie se lleve un pedido sin pagar por descuido.
+  const debe = (pedido.porCobrar ?? 0) > 0 || pedido.totalPorCotizar
+  const [confirmaSinCobro, setConfirmaSinCobro] = useState(false)
   const entregar = async () => {
+    if (debe && !confirmaSinCobro) {
+      setConfirmaSinCobro(true)
+      return
+    }
     setEnviando(true)
     setError(null)
     try {
@@ -159,6 +166,20 @@ function Entrega({ pedido, onListo }) {
           Queda pendiente: {quedan.map((l) => `${lineaPendienteDeEntrega(l) - (cant[l.id] ?? 0)} ${l.nombre}`).join(', ')}. El pedido sigue abierto.
         </p>
       )}
+      {debe && (
+        <p role={confirmaSinCobro ? 'alert' : undefined} className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+          {pedido.totalPorCotizar ? (
+            <>
+              <span className="font-semibold">Total por cotizar y sin cobrar.</span> Cóbralo en Órdenes antes de entregar, o entrégalo si se cobra después.
+            </>
+          ) : (
+            <>
+              <span className="font-semibold">Falta cobrar {formatoPrecio(pedido.porCobrar)}.</span> Cóbralo en Órdenes antes de entregar, o entrégalo si se cobra después.
+            </>
+          )}
+          {confirmaSinCobro && <span className="mt-1 block font-semibold">Toca de nuevo para entregar sin cobrar.</span>}
+        </p>
+      )}
       <input
         type="text"
         value={nota}
@@ -173,10 +194,12 @@ function Entrega({ pedido, onListo }) {
         type="button"
         disabled={enviando || ahora === 0}
         onClick={entregar}
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ok text-sm font-semibold text-white shadow-sm transition hover:opacity-90 active:scale-[.99] disabled:opacity-40"
+        className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold text-white shadow-sm transition hover:opacity-90 active:scale-[.99] disabled:opacity-40 ${confirmaSinCobro ? 'bg-amber-700' : 'bg-ok'}`}
       >
         <Truck size={18} aria-hidden="true" />
-        {enviando ? 'Guardando…' : ahora === total ? 'Entregar todo' : `Entregar ${ahora} de ${total}`}
+        {enviando
+          ? 'Guardando…'
+          : `${ahora === total ? 'Entregar todo' : `Entregar ${ahora} de ${total}`}${confirmaSinCobro ? ' sin cobrar' : ''}`}
       </button>
     </div>
   )
@@ -376,7 +399,10 @@ export default function Despacho() {
                 type="button"
                 role="tab"
                 aria-selected={pestana === p.id}
-                onClick={() => setPestana(p.id)}
+                onClick={() => {
+                  setPestana(p.id)
+                  setAbierto(null)
+                }}
                 className={`flex h-14 flex-col items-center justify-center rounded-xl px-1 transition ${pestana === p.id ? 'bg-white text-tinta shadow-sm' : 'text-gris'}`}
               >
                 <span className={`text-lg font-bold leading-none tabular-nums ${pestana === p.id && n > 0 ? 'text-acento-oscuro' : ''}`}>{n}</span>
@@ -410,7 +436,10 @@ export default function Despacho() {
               onAbrir={() => setAbierto((a) => (a === p.numero ? null : p.numero))}
               esAdmin={esAdmin}
               mostrarSede={variasSedes}
-              onListo={recargar}
+              onListo={() => {
+                setAbierto(null)
+                recargar()
+              }}
             />
           ))}
         </ul>

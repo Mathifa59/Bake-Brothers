@@ -5,9 +5,10 @@ import { opcionesDeHora, aOpcionDeHora } from '../../utils/ordenes'
  * texto en el formato que entiende el servidor («7:30 am», «1:30 pm»). Si el valor que llega (la hora habitual de un
  * cliente, o una orden anterior) no cae en la rejilla, se muestra igual como una opción más: no se pierde.
  */
-export default function SelectorHora({ id, value, onChange, vacio = null, className = '' }) {
+export default function SelectorHora({ id, value, onChange, vacio = null, className = '', desdeMin = null }) {
   const actual = value ? aOpcionDeHora(value) : ''
-  const opciones = opcionesDeHora()
+  // desdeMin: para un pedido de hoy, solo horas que aún no pasaron.
+  const opciones = opcionesDeHora(desdeMin)
   const fueraDeRejilla = actual && !opciones.some((o) => o.valor === actual)
   return (
     <select

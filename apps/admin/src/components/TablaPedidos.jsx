@@ -17,7 +17,12 @@ function SelectorEstado({ pedido, guardando, onCambiarEstado, bloqueado }) {
       value={pedido.estado}
       disabled={guardando === pedido.numero || bloqueado}
       title={bloqueado ? 'Tómalo primero con "Me lo quedo" para cambiar su estado.' : undefined}
-      onChange={(e) => onCambiarEstado(pedido.numero, pedido.estado, e.target.value)}
+      onChange={(e) => {
+        const nuevo = e.target.value
+        // Anular no tiene vuelta atrás: se confirma antes (antes bastaba con un toque en la lista).
+        if (nuevo === 'cancelled' && !window.confirm(`¿Anular el pedido ${pedido.numero}? No se puede deshacer.`)) return
+        onCambiarEstado(pedido.numero, pedido.estado, nuevo)
+      }}
       aria-label={`Estado del pedido ${pedido.numero}`}
       className="rounded-lg border border-borde bg-hueso px-2 py-1.5 text-xs font-semibold outline-none focus:border-acento"
     >

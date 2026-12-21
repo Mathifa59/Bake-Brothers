@@ -11,15 +11,34 @@ import { deshacerEntrega } from '../lib/apiClient'
 // fila se vuelve a dibujar, pero el aviso del comprobante tiene que seguir a la vista.
 const recientes = new Map()
 
+// El aviso solo vale mientras el pedido siga fuera de «Despachado». Si después alguien lo vuelve a entregar, el aviso
+// viejo se olvida y vuelve el botón (antes quedaba el aviso y ya no se podía deshacer otra vez). Justo después de
+// deshacer, el pedido todavía figura entregado hasta que llega el cambio en tiempo real: por eso solo se olvida cuando
+// ya se lo vio fuera de «Despachado» y vuelve a estarlo.
+const recienteVigente = (pedido) => {
+  const r = recientes.get(pedido.numero)
+  if (!r) return null
+  if (pedido.estado !== 'delivered') {
+    r.vistoFuera = true
+    return r
+  }
+  if (r.vistoFuera) {
+    recientes.delete(pedido.numero)
+    return null
+  }
+  return r
+}
+
 export const puedeDeshacerEntrega = (pedido, perfil) =>
-  recientes.has(pedido.numero) || (pedido.estado === 'delivered' && tienePerfil(perfil?.perfiles, 'administracion'))
+  Boolean(recienteVigente(pedido)) || (pedido.estado === 'delivered' && tienePerfil(perfil?.perfiles, 'administracion'))
 
 export default function DeshacerEntrega({ pedido, perfil }) {
   const [abierto, setAbierto] = useState(false)
   const [motivo, setMotivo] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState(null)
-  const [hecho, setHecho] = useState(() => recientes.get(pedido.numero) ?? null)
+  const [, setHecho] = useState(null)
+  const hecho = recienteVigente(pedido)
 
   if (hecho) {
     return (
@@ -57,8 +76,10 @@ export default function DeshacerEntrega({ pedido, perfil }) {
     setError(null)
     try {
       const r = await deshacerEntrega(pedido.numero, motivo.trim())
-      recientes.set(pedido.numero, r)
+      recientes.set(pedido.numero, { ...r })
       setHecho(r)
+      setAbierto(false)
+      setMotivo('')
     } catch (e) {
       setError(e.codigo === 'SOLO_ADMINISTRACION' ? 'Solo Administración puede deshacer una entrega.' : e.detalle || e.message)
     } finally {

@@ -46,12 +46,32 @@ export interface PedidoDespacho {
   sedeId: string | null
   sede: string | null
   total: number
+  /** Lo que falta cobrar (S/): 0 si está pagado, si es canje o si ya se cobró todo. */
+  porCobrar: number
+  /** Total «por cotizar» (mayoristas sin precio): no hay monto, pero tampoco está cobrado. */
+  totalPorCotizar: boolean
   montoEntregado: number
   empacadoEn: string | null
   entregaParcialEn: string | null
   despacho: ReturnType<typeof estadoDespacho>
   lineas: LineaPedidoDespacho[]
   entregas: { id: string; numero: number; monto: number; entregadoEn: string; por: string | null; completa: boolean; nota: string | null }[]
+}
+
+/**
+ * Lo que falta cobrar de un pedido, para avisar antes de entregarlo. Un pedido «pagado» (pago por adelantado) o un
+ * canje no deben nada; si no, es el total menos los cobros vigentes. Una orden con total por cotizar tampoco está
+ * cobrada aunque su total sea 0.
+ */
+export function saldoPorCobrar(p: { estado: string; tipo_pedido?: string | null; total_pendiente?: boolean | null; total: unknown; cobrado: unknown }): {
+  porCobrar: number
+  totalPorCotizar: boolean
+} {
+  if (p.estado === 'paid' || p.tipo_pedido === 'canje') return { porCobrar: 0, totalPorCotizar: false }
+  const cobrado = Number(p.cobrado ?? 0)
+  if (p.total_pendiente) return { porCobrar: 0, totalPorCotizar: cobrado <= 0 }
+  const falta = Math.round((Number(p.total) - cobrado) * 100) / 100
+  return { porCobrar: falta > 0 ? falta : 0, totalPorCotizar: false }
 }
 
 const ESTADOS_LISTA = [...ESTADOS_DESPACHABLES, 'payment_pending']
@@ -63,7 +83,9 @@ const ESTADOS_LISTA = [...ESTADOS_DESPACHABLES, 'payment_pending']
 export async function listarDespacho(db: Consultor, tenantId: string, fechaISO: string, sedeId: string | null): Promise<PedidoDespacho[]> {
   const { rows: pedidos } = await db.query(
     `select o.id, o.numero, o.estado, o.canal, o.tipo_entrega, o.fecha_entrega::text as fecha_entrega, o.horario_entrega as hora,
-            o.sede_id, s.nombre as sede, c.nombre as cliente, o.total, o.monto_entregado, o.empacado_en, o.entrega_parcial_en
+            o.sede_id, s.nombre as sede, c.nombre as cliente, o.total, o.monto_entregado, o.empacado_en, o.entrega_parcial_en,
+            o.tipo_pedido, o.total_pendiente,
+            coalesce((select sum(cb.monto) from cobros cb where cb.order_id = o.id and not cb.anulado), 0) as cobrado
        from orders o
        left join sedes s on s.id = o.sede_id
        left join customers c on c.id = o.customer_id
@@ -102,6 +124,7 @@ export async function listarDespacho(db: Consultor, tenantId: string, fechaISO: 
     sedeId: p.sede_id,
     sede: p.sede,
     total: Number(p.total),
+    ...saldoPorCobrar(p),
     montoEntregado: Number(p.monto_entregado),
     empacadoEn: p.empacado_en ? new Date(p.empacado_en).toISOString() : null,
     entregaParcialEn: p.entrega_parcial_en ? new Date(p.entrega_parcial_en).toISOString() : null,
