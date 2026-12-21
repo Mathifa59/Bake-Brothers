@@ -189,7 +189,7 @@ function HojaLiquidar({ ruta, onCerrar, onHecho }) {
           return (
             <div key={l.id} className={`rounded-2xl border p-3 ${dif !== 0 ? 'border-amber-300 bg-amber-50/60' : 'border-borde bg-white'}`}>
               <div className="flex items-baseline justify-between gap-2">
-                <p className="min-w-0 truncate text-[15px] font-semibold">{nombreLinea(l)}</p>
+                <p className="min-w-0 break-words text-[15px] font-semibold leading-snug">{nombreLinea(l)}</p>
                 <p className="shrink-0 text-xs tabular-nums text-gris">
                   cargó {l.cargado} · vendió {l.vendido}
                 </p>
@@ -314,7 +314,7 @@ function TarjetaRuta({ ruta, onVender, onLiquidar, onCambio }) {
             const dif = l.cargado - l.vendido - l.devuelto - l.perdido
             return (
               <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_3rem_3rem_3.5rem] items-center gap-1 border-t border-borde/60 px-3 py-2 text-sm">
-                <span className="min-w-0 truncate">{nombreLinea(l)}</span>
+                <span className="min-w-0 break-words leading-snug">{nombreLinea(l)}</span>
                 <span className="text-right tabular-nums text-gris">{l.cargado}</span>
                 <span className="text-right tabular-nums text-gris">{l.vendido}</span>
                 <span className={`text-right text-base font-bold tabular-nums ${!enCurso && dif !== 0 ? 'text-amber-900' : ''}`}>{enCurso ? l.enRuta : dif}</span>
@@ -360,7 +360,7 @@ function TarjetaRuta({ ruta, onVender, onLiquidar, onCambio }) {
               {ruta.ventas.map((v) => (
                 <li key={v.id} className={`rounded-xl bg-borde/30 px-3 py-2 text-sm ${v.anulada ? 'opacity-50' : ''}`}>
                   <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="min-w-0 flex-1 break-words leading-snug">
                       {v.cantidad} × {v.producto}
                     </span>
                     <span className="shrink-0 font-semibold tabular-nums">{formatoSoles(v.total)}</span>
