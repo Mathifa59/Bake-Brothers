@@ -29,13 +29,13 @@ export interface ConversacionEscalada {
   sede: string | null
 }
 
-/** Un comprobante (boleta/factura) que sigue esperando respuesta de Mifact/SUNAT. */
+/** Un comprobante (boleta/factura) que pide atención: espera respuesta de Mifact/SUNAT o fue rechazado. */
 export interface ComprobanteEsperando {
   id: string
   /** «B002-00000001». */
   numero: string
   pedido: string
-  /** pendiente_envio | en_proceso | anulacion_solicitada */
+  /** pendiente_envio | en_proceso | anulacion_solicitada | rechazado */
   estado: string
   estadoLegible: string
   /** YYYY-MM-DD. */
@@ -60,7 +60,7 @@ export interface EntradaAlertas {
   /** Pedidos aún sin entrar a producción (draft/confirmed/payment_pending/paid). */
   pedidosPreProduccion: PedidoPreProduccion[]
   escaladas: ConversacionEscalada[]
-  /** Comprobantes que siguen esperando a Mifact/SUNAT (se miden aquí: solo cuentan los de más de 2 días). Solo Administración los carga. */
+  /** Comprobantes esperando a Mifact/SUNAT (se miden aquí: solo cuentan los de más de 2 días) y rechazados sin reemplazo. Solo Administración los carga. */
   comprobantes?: ComprobanteEsperando[]
   /** YYYY-MM-DD de hoy en Lima. */
   hoy: string
@@ -80,7 +80,9 @@ export interface AlertasControlTower {
   pagosPorConfirmar: PedidoPreProduccion[]
   /** Boletas/facturas con más de 2 días sin respuesta de Mifact/SUNAT (la más antigua primero). */
   comprobantesSinRespuesta: (ComprobanteEsperando & { dias: number })[]
-  /** Excepciones activas: agotados + combos + escaladas + pagados sin empezar + pagos por confirmar + comprobantes sin respuesta. */
+  /** Boletas/facturas que SUNAT rechazó y no se volvieron a emitir (la venta sigue sin comprobante). Avisan desde el primer día. */
+  comprobantesRechazados: ComprobanteEsperando[]
+  /** Excepciones activas: agotados + combos + escaladas + pagados sin empezar + pagos por confirmar + comprobantes sin respuesta o rechazados. */
   total: number
 }
 
@@ -100,6 +102,7 @@ export function construirAlertas(entrada: EntradaAlertas): AlertasControlTower {
     .map((c) => ({ ...c, dias: diasEntreFechas(c.fechaEmision, entrada.hoy) }))
     .filter((c) => c.dias > DIAS_SIN_RESPUESTA_COMPROBANTE)
     .sort((a, b) => b.dias - a.dias)
+  const comprobantesRechazados = (entrada.comprobantes ?? []).filter((c) => c.estado === 'rechazado')
   return {
     agotados: entrada.stockAgotado,
     combosPorRevisar,
@@ -110,13 +113,15 @@ export function construirAlertas(entrada: EntradaAlertas): AlertasControlTower {
     paraHoySinEmpezar,
     pagosPorConfirmar,
     comprobantesSinRespuesta,
+    comprobantesRechazados,
     total:
       entrada.stockAgotado.length +
       combosPorRevisar.length +
       escaladasSinAtender.length +
       pagadosSinEmpezar.length +
       pagosPorConfirmar.length +
-      comprobantesSinRespuesta.length,
+      comprobantesSinRespuesta.length +
+      comprobantesRechazados.length,
   }
 }
 

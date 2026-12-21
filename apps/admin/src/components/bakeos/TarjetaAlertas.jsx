@@ -114,6 +114,16 @@ export default function TarjetaAlertas({ alertas, error, ahora }) {
               accion="Abrir pedido"
             />
           ))}
+          {alertas.comprobantesRechazados.map((c) => (
+            <Fila
+              key={`rechazado-${c.id}`}
+              icono={FileWarning}
+              titulo={`SUNAT rechazó ${c.numero}`}
+              detalle={`Pedido ${c.pedido} · emitido ${c.fechaEmision} · la venta sigue sin comprobante válido: pregunta el motivo a Mifact`}
+              a="/pedidos"
+              accion="Ver pedido"
+            />
+          ))}
           {alertas.comprobantesSinRespuesta.map((c) => (
             <Fila
               key={`comprobante-${c.id}`}

@@ -728,15 +728,21 @@ export interface ComprobanteEsperandoFila {
 
 /**
  * Comprobantes que siguen esperando a Mifact/SUNAT (sin enviar, en proceso o con la baja pedida) de hace MÁS de
- * `dias` días (hora de Lima; por defecto 2). Alimenta la alerta del Resumen. Los más antiguos primero, máximo 50.
+ * `dias` días (hora de Lima; por defecto 2), y los que SUNAT rechazó (desde el primer día) mientras el pedido no tenga
+ * otro comprobante posterior que lo reemplace. Alimenta las alertas del Resumen. Los más antiguos primero, máximo 50.
  */
 export async function comprobantesSinRespuesta(pool: pg.Pool, tenantId: string, dias = 2): Promise<ComprobanteEsperandoFila[]> {
   const { rows } = await pool.query(
     `select c.id, c.serie, c.correlativo, o.numero as pedido, c.estado, to_char(c.fecha_emision, 'YYYY-MM-DD') as fecha_emision
        from comprobantes c join orders o on o.id = c.order_id
       where c.tenant_id = $1
-        and c.estado in ('pendiente_envio', 'en_proceso', 'anulacion_solicitada')
-        and c.fecha_emision < (now() at time zone 'America/Lima')::date - $2::int
+        and (
+          (c.estado in ('pendiente_envio', 'en_proceso', 'anulacion_solicitada')
+            and c.fecha_emision < (now() at time zone 'America/Lima')::date - $2::int)
+          or (c.estado = 'rechazado' and o.estado <> 'cancelled' and not exists (
+            select 1 from comprobantes r
+             where r.order_id = c.order_id and r.creado_en > c.creado_en and r.estado not in ('rechazado', 'error')))
+        )
       order by c.fecha_emision, c.creado_en
       limit 50`,
     [tenantId, Math.max(0, Math.floor(dias))]

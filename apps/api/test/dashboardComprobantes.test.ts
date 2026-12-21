@@ -219,6 +219,23 @@ describe.skipIf(!hayBaseDeDatosReal)('rutas de comprobantes (administrador)', ()
     expect((await llamar('GET', '/api/dashboard/comprobantes/sin-respuesta')).json().map((c: { id: string }) => c.id)).not.toContain(reciente.id)
   })
 
+  it('GET /comprobantes/sin-respuesta: una boleta rechazada avisa el mismo día y deja de avisar al emitir otra', async () => {
+    falso.estadoAlRegistrar = '101'
+    const p = await pedido()
+    const emitir = async () => (await llamar('POST', '/api/dashboard/comprobantes', 'admin', { pedido: p.numero, tipo: 'boleta' })).json() as { id: string }
+    const ids = async () => ((await llamar('GET', '/api/dashboard/comprobantes/sin-respuesta')).json() as { id: string }[]).map((c) => c.id)
+    const primera = await emitir()
+    expect(await ids()).not.toContain(primera.id)
+    await pool.query(`update comprobantes set estado = 'rechazado' where id = $1`, [primera.id])
+    expect(await ids()).toContain(primera.id)
+    const segunda = await emitir()
+    expect(segunda.id).not.toBe(primera.id)
+    expect(await ids()).not.toContain(primera.id)
+    // Si la segunda también se rechaza, la venta vuelve a quedar sin comprobante.
+    await pool.query(`update comprobantes set estado = 'rechazado' where id = $1`, [segunda.id])
+    expect(await ids()).toContain(segunda.id)
+  })
+
   it('GET /pedidos/:numero/facturacion: quién factura, a quién se emitiría y qué botones se habilitan', async () => {
     const empresa = await pedido({ ruc: '20123456786', razonSocial: 'PASTELERIA EJEMPLO SAC' })
     const r = await llamar('GET', `/api/dashboard/pedidos/${empresa.numero}/facturacion`)
