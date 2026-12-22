@@ -118,7 +118,7 @@ revende (`plan bb.md` está obsoleto). Mathias es quien decide y habla con el cl
 ## 6. Estado al 2026-12-21
 
 - En producción: **Fase 1** (caja, cobros, reservas) y **Fase 2** piloto Cedros (D1 «Hoy», D2 despacho y merma, D3 traslados y
-  ruta). API en `0662c34`. Base real con las migraciones **0001→0072, menos la 0052** (rama de Instagram, sin mergear). La próxima es la **0073**.
+  ruta). API en `7d1dbf1`. Base real con las migraciones **0001→0072, menos la 0052** (rama de Instagram, sin mergear). La próxima es la **0073**.
 - **El bot está apagado y el número real de WhatsApp todavía no está migrado.** La conexión activa en la base es la del número
   de prueba de Meta: hay que desconectarla antes de registrar el real.
 - Datos de prueba por limpiar antes de salir (con OK, y después de una copia): pedidos BB-2504→BB-2514, los 3 clientes

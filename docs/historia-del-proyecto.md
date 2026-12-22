@@ -2054,3 +2054,5 @@ Sigue abierta la lentitud. Medido el 2026-12-21 desde el Chrome de Mathias (Lima
 - `scripts/respaldo-base.mjs`: copia (`pg_dump` 17) de `public`, `auth` y `supabase_migrations` y prueba de restauración en un Postgres en memoria, comparando filas por tabla. Probado contra la base local (61 tablas); **aún no contra la real** (falta `respaldo.env`).
 - BB-2501 (Hermanos Loarte, B002-00000001, S/ 9.00) figura `rechazado` (104) desde el 2026-12-02, sin código ni descripción de SUNAT. El Resumen solo avisaba de las que no tenían respuesta. Rama `fix/alerta-boleta-rechazada` (en `main` desde el 2026-12-21; la API necesita Redeploy): la rechazada avisa desde el primer día hasta que el pedido tenga otro comprobante.
 - Horarios especiales por fecha (feriados): ofrecidos y descartados por Mathias.
+
+**Comprobado en producción (2026-12-21):** tras el Redeploy, `/health` responde `7d1dbf1` y el Resumen muestra «SUNAT rechazó B002-00000001» (BB-2501) con su botón «Ver pedido».
